@@ -1,4 +1,4 @@
-import { NAME_RE, type SessionInfo, type WindowInfo } from "./protocol";
+import { isValidName, type SessionInfo, type WindowInfo } from "./protocol";
 
 // PURE tmux command builders + output parsers. No ssh2 / no IO here so this is
 // unit-testable without a real host. The gateway runs these strings via ssh exec
@@ -7,10 +7,6 @@ import { NAME_RE, type SessionInfo, type WindowInfo } from "./protocol";
 // SAFETY: every interpolated value is validated against NAME_RE / integer checks
 // BEFORE being placed inside single quotes. Single quotes + the whitelist (which
 // forbids quotes/spaces/`;`/`$`) close the command-injection boundary.
-
-export function isValidName(n: string): boolean {
-  return NAME_RE.test(n);
-}
 
 export function isWindowIndex(n: unknown): n is number {
   return typeof n === "number" && Number.isInteger(n) && n >= 0 && n < 100000;
@@ -89,6 +85,11 @@ const q = (s: string) => `'${s}'`;
 // that have already passed NAME_RE; reserve `sq` for free-form strings like paths.
 const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
+// tmux expands FORMATS in some arguments (e.g. `-c start-directory`), and `#(cmd)` in a format
+// RUNS cmd. A free-form value that must reach tmux literally (a path — a cloned repo can contain
+// a dir named "#(…)") gets every '#' doubled, tmux's escape for a literal '#'. Wrap in sq() too.
+const fmtLiteral = (s: string) => s.replace(/#/g, "##");
+
 export const tmux = {
   listSessions: () => `tmux list-sessions -F '${F_SESS}' 2>/dev/null || true`,
   listWindows: (session: string) =>
@@ -99,11 +100,11 @@ export const tmux = {
   killSession: (session: string) => `tmux kill-session -t ${q(session)}`,
   renameSession: (session: string, name: string) =>
     `tmux rename-session -t ${q(session)} ${q(name)}`,
-  // `startDir` (a split's source-pane cwd) opens the new window there via -c; tmux-derived
-  // but sq-escaped so an exotic path can't break out of the command.
+  // `startDir` (a split's source-pane cwd) opens the new window there via -c. tmux-derived but
+  // free-form: fmtLiteral keeps tmux from expanding it as a format, sq() from shell breakout.
   newWindow: (session: string, name?: string, startDir?: string) =>
     `tmux new-window -t ${q(session)} ${name ? `-n ${q(name)} ` : ""}` +
-    `${startDir ? `-c ${sq(startDir)} ` : ""}-P -F '#{window_id}'`,
+    `${startDir ? `-c ${sq(fmtLiteral(startDir))} ` : ""}-P -F '#{window_id}'`,
   killWindow: (windowId: string) => `tmux kill-window -t ${q(windowId)}`,
   renameWindow: (windowId: string, name: string) =>
     `tmux rename-window -t ${q(windowId)} ${q(name)}`,

@@ -89,6 +89,10 @@ test recipe in `server/README.md`. There is intentionally **no CI**; verificatio
 
 - **tmux `-F` separators must be printable.** tmux replaces control chars in format output
   (a tab comes back as `_`), so the field separator is `|`, and the parsers split on it.
+- **tmux expands formats in some arguments — `#(cmd)` RUNS cmd.** E.g. `new-window -c <dir>`:
+  a directory literally named `#(…)` executed its contents. Free-form values (paths) must have
+  every `#` doubled (`##` = literal `#`) on top of shell quoting — see `fmtLiteral` in
+  `server/tmux.ts`. Whitelisted names (NAME_RE) can't contain `#`.
 - **Never `destroy-unattached` a *detached* tmux session** — tmux destroys it immediately, so
   the subsequent `attach` fails (`can't find session`). Viewers are cleaned up explicitly.
 - **`crypto.randomUUID()` is secure-context-only** — it's `undefined` over `http://<LAN-IP>`.

@@ -37,6 +37,14 @@ test("FakeHostConnection.exec emulates tmux for the real parsers", async () => {
   assert.equal(wins.find((w) => w.id === splitId)?.cwd, "/tmp/proj");
   await conn.exec(tmux.killWindow(splitId));
 
+  // A '#' in the path round-trips: the builder escapes it to '##', the fake (like tmux) undoes it.
+  const hashId = (
+    await conn.exec(tmux.newWindow("web-alice-1", undefined, "/src/C#"))
+  ).stdout.trim();
+  wins = parseWindows((await conn.exec(tmux.listWindows("web-alice-1"))).stdout);
+  assert.equal(wins.find((w) => w.id === hashId)?.cwd, "/src/C#");
+  await conn.exec(tmux.killWindow(hashId));
+
   // kill-window removes it; kill-session drops the desktop.
   await conn.exec(tmux.killWindow(newId));
   assert.equal(parseWindows((await conn.exec(tmux.listWindows("web-alice-1"))).stdout).length, 1);

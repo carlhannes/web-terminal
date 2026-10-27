@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { isValidName } from "./protocol";
 import {
   sanitizeUser,
   sessionPrefix,
@@ -8,7 +9,6 @@ import {
   nextSessionName,
   parseSessions,
   parseWindows,
-  isValidName,
   isWindowIndex,
   isViewerSession,
   tmux,
@@ -116,6 +116,12 @@ test("command builders quote pre-validated tokens", () => {
   assert.equal(
     tmux.newWindow("web-alice-1", undefined, "/home/a b/x'y"),
     "tmux new-window -t 'web-alice-1' -c '/home/a b/x'\\''y' -P -F '#{window_id}'",
+  );
+  // Regression: tmux expands formats in -c, so a dir named "#(cmd)" RAN cmd and "proj#S" opened
+  // $HOME. Every '#' is doubled to tmux's literal '##'.
+  assert.equal(
+    tmux.newWindow("web-alice-1", undefined, "/src/#(touch x)/proj#S"),
+    "tmux new-window -t 'web-alice-1' -c '/src/##(touch x)/proj##S' -P -F '#{window_id}'",
   );
   // Must NOT set destroy-unattached: tmux would destroy the detached viewer before attach.
   assert.ok(!tmux.viewerCreate("web-alice-1", "_v-abc", 2).includes("destroy-unattached"));

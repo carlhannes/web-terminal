@@ -142,8 +142,10 @@ export class FakeHostConnection implements HostConnection {
     if (cmd.includes("new-window")) {
       const s = this.sessions.get(argAfter("-t", cmd) ?? "");
       if (!s) return ok("");
-      // Honor -c (start-directory) so split-inherits-cwd is testable; else the default.
-      const win = this.addWindow(s, argAfter("-n", cmd) ?? "bash", argAfter("-c", cmd));
+      // Honor -c (start-directory) so split-inherits-cwd is testable; else the default. Undo the
+      // '##' literal escaping like real tmux does when it expands the -c format.
+      const cwd = argAfter("-c", cmd)?.replace(/##/g, "#");
+      const win = this.addWindow(s, argAfter("-n", cmd) ?? "bash", cwd);
       return ok(`${win.id}\n`);
     }
     if (cmd.includes("new-session")) {

@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket, type RawData } from "ws";
 import type { ClientChannel, ConnectConfig } from "ssh2";
 
 import { getGatewayConfig, type GatewayConfig } from "./config";
+import { parseCookies, cookieString, clearCookieString } from "./cookies";
 import { Registry, RateLimiter } from "./registry";
 import { LayoutStore } from "./layout-store";
 import { UserConnection, classifyConnectError, type HostConnection } from "./ssh-connection";
@@ -31,29 +32,6 @@ import {
 import { log } from "./log";
 
 // ----------------------------- helpers -----------------------------
-
-function parseCookies(header: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!header) return out;
-  for (const part of header.split(";")) {
-    const i = part.indexOf("=");
-    if (i < 0) continue;
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
-  }
-  return out;
-}
-
-function cookieString(sid: string, cfg: GatewayConfig): string {
-  const parts = [`gw_sid=${sid}`, "HttpOnly", "Path=/", "SameSite=Strict", "Max-Age=43200"];
-  if (cfg.cookieSecure) parts.push("Secure");
-  return parts.join("; ");
-}
-
-function clearCookieString(cfg: GatewayConfig): string {
-  const parts = ["gw_sid=", "HttpOnly", "Path=/", "SameSite=Strict", "Max-Age=0"];
-  if (cfg.cookieSecure) parts.push("Secure");
-  return parts.join("; ");
-}
 
 function originAllowed(origin: string | undefined, cfg: GatewayConfig): boolean {
   if (cfg.allowedOrigins.length === 0) return !cfg.isProduction; // dev: allow; prod: must configure
@@ -179,7 +157,12 @@ class GatewayConnection {
     ws.on("message", (data, isBinary) => void this.onMessage(data, isBinary));
     ws.on("close", () => this.cleanup());
     ws.on("error", () => this.cleanup());
-    void this.pushSessions();
+    // The first snapshot can fail (sshd MaxSessions reached, connection closing). Unhandled, the
+    // rejection would crash the whole gateway, so report it like any other failed operation.
+    void this.pushSessions().catch((e) => {
+      log.warn("initial session list failed", { user: this.user, err: String(e) });
+      this.err("tmux", "operation failed");
+    });
   }
 
   private send(msg: ServerMsg) {
@@ -486,19 +469,26 @@ function main() {
   const wss = new WebSocketServer({ noServer: true });
 
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    // Dev/mock CORS preflight for cross-origin /auth (no-op unless cfg.mockSsh).
-    if (cfg.mockSsh && req.method === "OPTIONS" && url.pathname.startsWith("/auth")) {
-      applyMockCors(req, res, cfg);
-      res.writeHead(204);
-      return void res.end();
+    // Contain synchronous throws (e.g. `new URL` on a malformed request target): uncaught here,
+    // they would kill the whole gateway — every user's session — not just this request.
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      // Dev/mock CORS preflight for cross-origin /auth (no-op unless cfg.mockSsh).
+      if (cfg.mockSsh && req.method === "OPTIONS" && url.pathname.startsWith("/auth")) {
+        applyMockCors(req, res, cfg);
+        res.writeHead(204);
+        return void res.end();
+      }
+      if (req.method === "POST" && url.pathname === "/auth") return void handleAuth(req, res);
+      if (req.method === "POST" && url.pathname === "/auth/logout")
+        return void handleLogout(req, res);
+      if (req.method === "GET" && url.pathname === "/healthz")
+        return sendJson(res, 200, { ok: true });
+      sendJson(res, 404, { error: "not found" });
+    } catch (err) {
+      log.warn("bad request", { err: String(err) });
+      if (!res.headersSent) sendJson(res, 400, { error: "bad request" });
     }
-    if (req.method === "POST" && url.pathname === "/auth") return void handleAuth(req, res);
-    if (req.method === "POST" && url.pathname === "/auth/logout")
-      return void handleLogout(req, res);
-    if (req.method === "GET" && url.pathname === "/healthz")
-      return sendJson(res, 200, { ok: true });
-    sendJson(res, 404, { error: "not found" });
   });
 
   async function handleAuth(req: http.IncomingMessage, res: http.ServerResponse) {
