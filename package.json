@@ -25,6 +25,7 @@
     "preview": "vite preview",
     "start": "node .output/server/index.mjs",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "gateway:dev": "tsx watch server/terminal-gateway.ts",
     "gateway:mock": "MOCK_SSH=1 tsx watch server/terminal-gateway.ts",

@@ -76,6 +76,7 @@ npm run dev            # web app (Vite); proxies /ws and /auth to the gateway
 npm run gateway:dev    # the ssh2+tmux gateway (separate process)
 npm run lint           # eslint + prettier — must be 0 errors AND 0 warnings
 npm run format         # prettier --write
+npm run typecheck      # tsc for the web app (Vite strips types, so the build doesn't check)
 npm run gateway:typecheck   # tsc -p server
 npm run gateway:test        # pure gateway unit tests (no sshd needed)
 npm run build          # client + SSR (Nitro) build -> .output/server/index.mjs

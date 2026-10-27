@@ -34,6 +34,7 @@ Run the checks (all must pass):
 ```sh
 npm run lint            # eslint + prettier (0 errors, 0 warnings)
 npm run format          # prettier --write
+npm run typecheck       # web app types (the build doesn't check them)
 npm run gateway:typecheck
 npm run gateway:test    # pure unit tests (no sshd needed)
 npm run build           # client + SSR build

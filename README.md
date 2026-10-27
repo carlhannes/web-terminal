@@ -51,7 +51,7 @@ Everything but the remote host is real (auth, protocol, tmux parsing, layout per
 so each pane is a fake shell that returns `command not found`. See
 [`server/README.md`](server/README.md).
 
-Checks: `npm run lint`, `npm run gateway:typecheck`, `npm run gateway:test`.
+Checks: `npm run lint`, `npm run typecheck`, `npm run gateway:typecheck`, `npm run gateway:test`.
 
 ## Terminal keys & clipboard
 
