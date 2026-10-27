@@ -111,11 +111,10 @@ export const tmux = {
 
   /**
    * Create a (detached) grouped viewer session sharing `base`'s windows, pointed at the
-   * target window index. We deliberately do NOT set `destroy-unattached` here: tmux
-   * destroys a detached, never-attached session immediately when that option is on, which
-   * would break the subsequent `attach` ("can't find session"). The gateway cleans the
-   * viewer up explicitly when the pane's channel closes (killViewer). Run via ssh exec
-   * (no pty); `\;` reaches tmux as a command separator.
+   * target window index. `destroy-unattached` must NOT be set here: tmux destroys a detached,
+   * never-attached session immediately when that option is on, which would break the
+   * subsequent `attach` ("can't find session") — viewerAttach arms it once attached. Run via
+   * ssh exec (no pty); `\;` reaches tmux as a command separator.
    */
   viewerCreate: (base: string, viewer: string, windowIndex: number) =>
     `tmux new-session -d -t ${q(base)} -s ${q(viewer)} \\; ` +
@@ -125,8 +124,15 @@ export const tmux = {
     `set-option -t ${q(viewer)} mouse on \\; ` +
     `select-window -t ${q(`${viewer}:${windowIndex}`)}`,
 
-  /** Attach to the viewer interactively — run via an ssh pty channel; this is the stream. */
-  viewerAttach: (viewer: string) => `tmux attach -t ${q(viewer)}`,
+  /**
+   * Attach to the viewer interactively — run via an ssh pty channel; this is the stream.
+   * `destroy-unattached` is armed only AFTER the attach, in the same command sequence, so tmux
+   * itself reaps the viewer when the channel dies — even when the gateway can no longer exec a
+   * cleanup (sign-out, idle/TTL expiry, gateway restart, network drop). The gateway's explicit
+   * killViewer still covers the normal detach path and never-attached viewers.
+   */
+  viewerAttach: (viewer: string) =>
+    `tmux attach -t ${q(viewer)} \\; set-option -t ${q(viewer)} destroy-unattached on`,
 
   killSessionQuiet: (session: string) => `tmux kill-session -t ${q(session)} 2>/dev/null || true`,
 

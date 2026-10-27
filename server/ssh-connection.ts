@@ -25,7 +25,8 @@ export interface HostConnection {
   exec(command: string): Promise<ExecResult>;
   /** Open the live pane stream (a ssh2 ClientChannel, or a fake that quacks like one). */
   openViewer(base: string, viewer: string, windowIndex: number, dims: Dims): Promise<ClientChannel>;
-  onClose(cb: () => void): void;
+  /** Call `cb` when the connection closes. Returns an unsubscribe function. */
+  onClose(cb: () => void): () => void;
   destroy(): void;
 }
 
@@ -139,8 +140,8 @@ export class UserConnection implements HostConnection {
   /**
    * Open the live stream for a pane: create a (detached) grouped viewer session pinned
    * to `windowIndex`, then attach to it over an interactive shell channel. The gateway
-   * cleans the viewer up explicitly when the pane closes (killViewer); the real windows
-   * persist in the base session.
+   * kills the viewer when the pane closes (killViewer), and tmux reaps it itself if the
+   * channel dies first (see tmux.viewerAttach); the real windows persist in the base session.
    */
   async openViewer(
     base: string,
@@ -181,8 +182,9 @@ export class UserConnection implements HostConnection {
     });
   }
 
-  onClose(cb: () => void): void {
+  onClose(cb: () => void): () => void {
     this.closeCbs.add(cb);
+    return () => this.closeCbs.delete(cb);
   }
 
   private handleClose() {

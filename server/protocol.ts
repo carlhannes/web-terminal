@@ -212,6 +212,14 @@ export type ServerMsg =
   | { type: "error"; scope: ServerErrorScope; message: string }
   | { type: "pong" };
 
+/**
+ * WebSocket close code meaning "your login is gone": no/unknown session cookie, sign-out, idle
+ * or TTL expiry, or the SSH connection ended. The client stops reconnecting and returns to
+ * /login. An app-range code (4000–4999) because browsers hide a rejected handshake's HTTP
+ * status: a 401 looks exactly like a network drop (1006).
+ */
+export const CLOSE_SESSION_ENDED = 4401;
+
 // ---------------------------------------------------------------------------
 // Binary OUTPUT frame (server -> client only): raw PTY bytes tagged with the
 // pane they belong to, so one WebSocket can multiplex many panes without a

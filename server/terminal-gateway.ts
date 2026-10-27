@@ -11,6 +11,7 @@ import { Registry, RateLimiter } from "./registry";
 import { LayoutStore } from "./layout-store";
 import { UserConnection, classifyConnectError, type HostConnection } from "./ssh-connection";
 import {
+  CLOSE_SESSION_ENDED,
   ClientMsgSchema,
   type ClientMsg,
   type ServerMsg,
@@ -138,11 +139,17 @@ interface Pane {
   windowId: string;
 }
 
+// Heartbeat period. Browsers answer WebSocket pings automatically, so a pong means a live tab.
+const HEARTBEAT_MS = 30_000;
+
 class GatewayConnection {
   private panes = new Map<string, Pane>();
   private polls = new Map<string, { timer: ReturnType<typeof setInterval>; last: string }>();
   private readonly user: string;
   private readonly prefix: string;
+  private readonly offConnClose: () => void;
+  private readonly heartbeat: ReturnType<typeof setInterval>;
+  private alive = true;
 
   constructor(
     private ws: WebSocket,
@@ -153,6 +160,23 @@ class GatewayConnection {
   ) {
     this.user = conn.username;
     this.prefix = cfg.sessionPrefix;
+    // The login ended (sign-out, idle/TTL expiry, SSH connection lost): tell the client, so it
+    // returns to /login instead of showing frozen panes on a socket that still looks open.
+    this.offConnClose = conn.onClose(() => {
+      this.cleanup();
+      ws.close(CLOSE_SESSION_ENDED, "session ended");
+    });
+    // Each pong keeps the session's idle timer alive (idle = no open tab, not "no typing");
+    // a missed one reaps a dead connection (sleep, NAT drop) and the pane channels it holds.
+    this.heartbeat = setInterval(() => {
+      if (!this.alive) return void ws.terminate();
+      this.alive = false;
+      ws.ping();
+    }, HEARTBEAT_MS);
+    ws.on("pong", () => {
+      this.alive = true;
+      this.touch();
+    });
     ws.binaryType = "nodebuffer";
     ws.on("message", (data, isBinary) => void this.onMessage(data, isBinary));
     ws.on("close", () => this.cleanup());
@@ -332,7 +356,7 @@ class GatewayConnection {
     stream.stderr?.on("data", () => {});
     stream.on("close", () => {
       this.panes.delete(k);
-      this.killViewer(viewer); // viewer no longer self-destructs — clean it up on close
+      this.killViewer(viewer); // tmux reaps an attached viewer itself; this covers the rest
       this.send({ type: "paneExit", session: msg.session, windowId: msg.windowId });
       this.stopPollIfIdle(msg.session);
     });
@@ -440,6 +464,8 @@ class GatewayConnection {
   }
 
   private cleanup() {
+    this.offConnClose();
+    clearInterval(this.heartbeat);
     for (const p of this.panes.values()) {
       try {
         p.stream.end();
@@ -549,8 +575,14 @@ function main() {
       const sid = parseCookies(req.headers.cookie).gw_sid;
       const conn = sid ? registry.get(sid) : undefined;
       if (!conn || !sid) {
-        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
-        return void socket.destroy();
+        // Browsers hide a rejected handshake's HTTP status (a 401 looks like a network drop), so
+        // complete the upgrade and close with a code the client acts on. The error listener is
+        // REQUIRED: `ws` emits 'error' on a bad frame, and unhandled that kills the gateway.
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          ws.on("error", () => {});
+          ws.close(CLOSE_SESSION_ENDED, "unauthenticated");
+        });
+        return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
         new GatewayConnection(ws, conn, cfg, layoutStore, () => registry.touch(sid));

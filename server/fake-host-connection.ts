@@ -228,8 +228,9 @@ export class FakeHostConnection implements HostConnection {
     return Promise.resolve(stream as unknown as ClientChannel);
   }
 
-  onClose(cb: () => void): void {
+  onClose(cb: () => void): () => void {
     this.closeCbs.add(cb);
+    return () => this.closeCbs.delete(cb);
   }
 
   destroy(): void {

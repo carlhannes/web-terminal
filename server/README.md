@@ -14,12 +14,21 @@ TanStack Start app (whose Vite/srvx stack can't reliably do WebSocket upgrades).
   are pruned (`reconcileLayout`).
 - Each visible pane streams over one simple WebSocket stream (ttyd-style). To show
   several windows of one session side-by-side, each pane attaches a **grouped viewer
-  session** (`tmux new-session -d -t <session> -s _v-…`, pinned to its window); the
-  gateway kills that viewer when the pane closes. We deliberately do **not** use
-  `destroy-unattached` (it would destroy the detached viewer before we can attach).
+  session** (`tmux new-session -d -t <session> -s _v-…`, pinned to its window). The
+  gateway kills that viewer when the pane closes, and the attach command arms
+  `destroy-unattached` *after* attaching, so tmux also reaps it when the channel dies first
+  (sign-out, expiry, gateway restart, network drop). It is never set at creation — tmux
+  would destroy the still-detached viewer before the attach.
   tmux control mode (`-CC`) is intentionally NOT used (kept simple). The `exec tmux
   attach …` line is written to the login shell **space-prefixed** so it stays out of the
   user's shell history (relies on `HISTCONTROL=ignorespace`/`ignoreboth`).
+- **Liveness & sign-out:** the gateway pings each WebSocket every 30 s. Browsers answer
+  automatically, so an open tab keeps the session's idle timer alive — `IDLE_TIMEOUT_MS`
+  counts time with **no open tab**, not time without typing — and a dead connection (sleep,
+  NAT drop) is reaped. When a login ends (sign-out, idle/TTL expiry, SSH connection lost) or
+  a socket arrives without a valid cookie, the gateway closes it with code **4401**
+  (`CLOSE_SESSION_ENDED` in `protocol.ts`) and the client returns to `/login`. Any other
+  close just reconnects, and the client re-attaches the panes it has mounted.
 - **Clipboard (OSC 52):** once per connection the gateway runs `set-option -g
   allow-passthrough on` and `set-option -g set-clipboard on` (part of
   `tmux.configureServer`, in `openViewer` after the session exists). `allow-passthrough`
@@ -115,6 +124,18 @@ Then `npm run dev`, open the app, log in with `demo` / `demo`.
 To run the **whole stack** (app + gateway + reverse proxy) and to start it on boot via a
 one-command systemd installer, see [`deploy/README.md`](../deploy/README.md).
 (`podman` and `docker` CLIs are interchangeable here.)
+
+## Troubleshooting
+
+- **Stray `_v-…` sessions in `tmux ls`.** These are viewers (hidden from the web UI). tmux
+  reaps them when their pane's channel closes, but older gateway versions leaked one per open
+  pane on every sign-out or expiry. Until those are gone, a desktop closed in the web UI can
+  keep its windows (and processes) alive inside a leftover viewer. Remove them with this — it
+  only kills viewers that no client is attached to:
+  ```sh
+  tmux ls -F '#{session_name} #{session_attached}' | awk '$1 ~ /^_v-/ && $2 == 0 {print $1}' |
+    while read -r s; do tmux kill-session -t "=$s"; done
+  ```
 
 ## Security (production)
 

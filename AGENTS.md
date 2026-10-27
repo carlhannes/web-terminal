@@ -94,7 +94,9 @@ test recipe in `server/README.md`. There is intentionally **no CI**; verificatio
   every `#` doubled (`##` = literal `#`) on top of shell quoting — see `fmtLiteral` in
   `server/tmux.ts`. Whitelisted names (NAME_RE) can't contain `#`.
 - **Never `destroy-unattached` a *detached* tmux session** — tmux destroys it immediately, so
-  the subsequent `attach` fails (`can't find session`). Viewers are cleaned up explicitly.
+  the subsequent `attach` fails (`can't find session`). Arm it only *after* attaching: the
+  viewer's attach command does (`attach \; set-option … destroy-unattached on`), so tmux reaps
+  viewers whose channel dies even when the gateway can't; it also kills them on detach.
 - **`crypto.randomUUID()` is secure-context-only** — it's `undefined` over `http://<LAN-IP>`.
   Don't use it client-side; use a context-independent id.
 - **TanStack Start can't reliably serve WebSockets** — hence the separate gateway. The app

@@ -125,6 +125,12 @@ test("command builders quote pre-validated tokens", () => {
   );
   // Must NOT set destroy-unattached: tmux would destroy the detached viewer before attach.
   assert.ok(!tmux.viewerCreate("web-alice-1", "_v-abc", 2).includes("destroy-unattached"));
+  // ...it's armed only AFTER attaching (same command sequence), so tmux reaps the viewer when
+  // its channel dies even if the gateway can't exec a cleanup (sign-out, expiry, restart).
+  assert.equal(
+    tmux.viewerAttach("_v-abc"),
+    "tmux attach -t '_v-abc' \\; set-option -t '_v-abc' destroy-unattached on",
+  );
   assert.match(tmux.viewerCreate("web-alice-1", "_v-abc", 2), /select-window -t '_v-abc:2'/);
   // mouse on, scoped to the viewer (per-session, not -g) so the wheel scrolls scrollback.
   assert.match(tmux.viewerCreate("web-alice-1", "_v-abc", 2), /set-option -t '_v-abc' mouse on/);

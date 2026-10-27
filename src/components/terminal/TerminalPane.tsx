@@ -35,8 +35,8 @@ const STATUS_LABEL: Record<GatewayStatus, string | null> = {
   "auth-error": "Session expired — please sign in again",
 };
 
-// One xterm bound to one tmux window, streamed over the gateway WebSocket. tmux
-// holds the real state, so on reconnect the gateway re-attaches and redraws.
+// One xterm bound to one tmux window, streamed over the gateway WebSocket. tmux holds the
+// real state, so after a reconnect the client re-attaches the pane and tmux redraws it.
 export function TerminalPane({
   client,
   session,
