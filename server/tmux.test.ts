@@ -9,7 +9,6 @@ import {
   nextSessionName,
   parseSessions,
   parseWindows,
-  isWindowIndex,
   isViewerSession,
   tmux,
 } from "./tmux";
@@ -35,16 +34,13 @@ test("nextSessionName finds the lowest free number", () => {
   assert.equal(nextSessionName(["web-bob-1"], "alice", "web"), "web-alice-1");
 });
 
-test("name / index validators", () => {
+test("name validator", () => {
   assert.ok(isValidName("web-alice-1"));
   assert.ok(isValidName("@3"));
   assert.ok(!isValidName("a b")); // space
   assert.ok(!isValidName("a;b")); // semicolon
   assert.ok(!isValidName("a'b")); // quote
-  assert.ok(isWindowIndex(0));
-  assert.ok(isWindowIndex(7));
-  assert.ok(!isWindowIndex(-1));
-  assert.ok(!isWindowIndex(1.5));
+  assert.ok(!isValidName("a#b")); // '#' would be a tmux format
 });
 
 test("isViewerSession", () => {

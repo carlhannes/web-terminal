@@ -170,10 +170,8 @@ export const ClientMsgSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("resize"), session: z.string(), windowId: z.string(), ...Dims }),
   z.object({ type: z.literal("listSessions") }),
-  z.object({ type: z.literal("listWindows"), session: z.string() }),
   z.object({ type: z.literal("newSession") }),
   z.object({ type: z.literal("killSession"), session: z.string() }),
-  z.object({ type: z.literal("renameSession"), session: z.string(), name: z.string() }),
   z.object({
     type: z.literal("newWindow"),
     session: z.string(),
@@ -184,15 +182,8 @@ export const ClientMsgSchema = z.discriminatedUnion("type", [
     cwdFromWindowId: z.string().optional(),
   }),
   z.object({ type: z.literal("killWindow"), session: z.string(), windowId: z.string() }),
-  z.object({
-    type: z.literal("renameWindow"),
-    session: z.string(),
-    windowId: z.string(),
-    name: z.string(),
-  }),
   z.object({ type: z.literal("getLayout"), session: z.string() }),
   z.object({ type: z.literal("saveLayout"), session: z.string(), layout: DesktopLayoutSchema }),
-  z.object({ type: z.literal("ping") }),
 ]);
 export type ClientMsg = z.infer<typeof ClientMsgSchema>;
 
@@ -200,7 +191,7 @@ export type ClientMsg = z.infer<typeof ClientMsgSchema>;
 // Server -> client messages. JSON text frames + binary OUTPUT frames (below).
 // ---------------------------------------------------------------------------
 
-export type ServerErrorScope = "auth" | "ssh" | "tmux" | "protocol" | "limit";
+export type ServerErrorScope = "tmux" | "protocol" | "limit";
 
 export type ServerMsg =
   | { type: "sessions"; sessions: SessionInfo[] }
@@ -209,8 +200,7 @@ export type ServerMsg =
   | { type: "windowCreated"; session: string; windowId: string; requestId?: string }
   | { type: "attached"; session: string; windowId: string }
   | { type: "paneExit"; session: string; windowId: string }
-  | { type: "error"; scope: ServerErrorScope; message: string }
-  | { type: "pong" };
+  | { type: "error"; scope: ServerErrorScope; message: string };
 
 /**
  * WebSocket close code meaning "your login is gone": no/unknown session cookie, sign-out, idle

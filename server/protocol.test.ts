@@ -11,7 +11,7 @@ import {
 } from "./protocol";
 
 test("ClientMsgSchema accepts valid messages", () => {
-  assert.ok(ClientMsgSchema.safeParse({ type: "ping" }).success);
+  assert.ok(ClientMsgSchema.safeParse({ type: "listSessions" }).success);
   assert.ok(
     ClientMsgSchema.safeParse({
       type: "attachPane",

@@ -39,11 +39,6 @@ const ok = (stdout = ""): ExecResult => ({ stdout, stderr: "", code: 0 });
 function argAfter(flag: string, cmd: string): string | undefined {
   return cmd.match(new RegExp(`${flag}\\s+'([^']*)'`))?.[1];
 }
-/** Last single-quoted token (the new name in `rename-* -t 'X' 'NEW'`). */
-function lastQuoted(cmd: string): string | undefined {
-  const all = [...cmd.matchAll(/'([^']*)'/g)];
-  return all.length ? all[all.length - 1][1] : undefined;
-}
 
 // A fake PTY: a line-buffered shell that echoes like a real PTY (xterm sends raw keystrokes
 // with no local echo) and answers every command with "command not found".
@@ -158,22 +153,6 @@ export class FakeHostConnection implements HostConnection {
       if (name && !this.sessions.has(name)) this.createSession(name);
       return ok();
     }
-    if (cmd.includes("rename-session")) {
-      const from = argAfter("-t", cmd);
-      const to = lastQuoted(cmd);
-      const s = from ? this.sessions.get(from) : undefined;
-      if (s && from && to && from !== to) {
-        this.sessions.delete(from);
-        this.sessions.set(to, s);
-      }
-      return ok();
-    }
-    if (cmd.includes("rename-window")) {
-      const w = this.findWindow(argAfter("-t", cmd) ?? "");
-      const to = lastQuoted(cmd);
-      if (w && to) w.name = to;
-      return ok();
-    }
     if (cmd.includes("kill-window")) {
       const id = argAfter("-t", cmd);
       if (id)
@@ -209,14 +188,6 @@ export class FakeHostConnection implements HostConnection {
     };
     s.windows.push(win);
     return win;
-  }
-
-  private findWindow(id: string): FakeWindow | undefined {
-    for (const s of this.sessions.values()) {
-      const w = s.windows.find((x) => x.id === id);
-      if (w) return w;
-    }
-    return undefined;
   }
 
   openViewer(

@@ -156,13 +156,8 @@ export class GatewayConnection {
 
   private async dispatch(msg: ClientMsg) {
     switch (msg.type) {
-      case "ping":
-        return this.send({ type: "pong" });
       case "listSessions":
         return this.pushSessions();
-      case "listWindows":
-        if (this.owns(msg.session)) return this.pushWindows(msg.session);
-        return;
       case "attachPane":
         return this.attachPane(msg);
       case "detachPane":
@@ -176,12 +171,6 @@ export class GatewayConnection {
         return this.newSession();
       case "killSession":
         return this.killSession(msg.session);
-      case "renameSession":
-        if (this.owns(msg.session) && isValidName(msg.name)) {
-          await this.conn.exec(tmux.renameSession(msg.session, msg.name));
-          await this.pushSessions();
-        }
-        return;
       case "newWindow":
         if (this.owns(msg.session) && (!msg.name || isValidName(msg.name))) {
           // Split: inherit the source window's live cwd. Looked up from tmux here (not sent
@@ -206,8 +195,6 @@ export class GatewayConnection {
         return;
       case "killWindow":
         return this.killWindow(msg.session, msg.windowId);
-      case "renameWindow":
-        return this.renameWindow(msg.session, msg.windowId, msg.name);
       case "getLayout":
         return this.sendLayout(msg.session);
       case "saveLayout":
@@ -345,14 +332,6 @@ export class GatewayConnection {
     await this.conn.exec(tmux.killWindow(windowId));
     await this.pushWindows(session);
     await this.pushSessions();
-  }
-
-  private async renameWindow(session: string, windowId: string, name: string) {
-    if (!this.owns(session) || !isValidName(name)) return this.err("protocol", "bad target");
-    const windows = await this.getWindows(session);
-    if (!windows.some((w) => w.id === windowId)) return this.err("tmux", "unknown window");
-    await this.conn.exec(tmux.renameWindow(windowId, name));
-    await this.pushWindows(session);
   }
 
   private async newSession() {

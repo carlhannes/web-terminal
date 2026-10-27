@@ -50,15 +50,6 @@ export function splitLeaf(
   };
 }
 
-/** Remove a leaf, collapsing the split to its surviving sibling. Returns null if empty. */
-export function removeLeaf(node: LayoutNode, windowId: string): LayoutNode | null {
-  if (node.kind === "leaf") return node.windowId === windowId ? null : node;
-  const a = removeLeaf(node.a, windowId);
-  const b = removeLeaf(node.b, windowId);
-  if (a && b) return { ...node, a, b };
-  return a ?? b;
-}
-
 /** Update the sizes of the split node at `path` (empty path = the root split). */
 export function setSizesAtPath(
   node: LayoutNode,

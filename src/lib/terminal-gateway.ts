@@ -173,7 +173,6 @@ export class TerminalGatewayClient {
           break;
         }
         case "attached":
-        case "pong":
           break;
       }
       return;

@@ -8,10 +8,6 @@ import { isValidName, type SessionInfo, type WindowInfo } from "./protocol";
 // BEFORE being placed inside single quotes. Single quotes + the whitelist (which
 // forbids quotes/spaces/`;`/`$`) close the command-injection boundary.
 
-export function isWindowIndex(n: unknown): n is number {
-  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n < 100000;
-}
-
 /** Sanitize an SSH username into a tmux-safe token used in session names. */
 export function sanitizeUser(user: string): string {
   return (
@@ -96,16 +92,12 @@ export const tmux = {
     `tmux list-windows -t ${q(session)} -F '${F_WIN}' 2>/dev/null || true`,
   newSession: (session: string) => `tmux new-session -d -s ${q(session)}`,
   killSession: (session: string) => `tmux kill-session -t ${q(session)}`,
-  renameSession: (session: string, name: string) =>
-    `tmux rename-session -t ${q(session)} ${q(name)}`,
   // `startDir` (a split's source-pane cwd) opens the new window there via -c. tmux-derived but
   // free-form: fmtLiteral keeps tmux from expanding it as a format, sq() from shell breakout.
   newWindow: (session: string, name?: string, startDir?: string) =>
     `tmux new-window -t ${q(session)} ${name ? `-n ${q(name)} ` : ""}` +
     `${startDir ? `-c ${sq(fmtLiteral(startDir))} ` : ""}-P -F '#{window_id}'`,
   killWindow: (windowId: string) => `tmux kill-window -t ${q(windowId)}`,
-  renameWindow: (windowId: string, name: string) =>
-    `tmux rename-window -t ${q(windowId)} ${q(name)}`,
 
   /**
    * Create a (detached) grouped viewer session sharing `base`'s windows, pointed at the
