@@ -69,14 +69,29 @@ export class Registry {
   }
 }
 
-// Fixed-window rate limiter for /auth, keyed by `${ip}|${username}`.
+// Fixed-window rate limiter for /auth, keyed by `${ip}|${username}`. Expired windows are
+// pruned periodically, so a stream of distinct keys can't grow the map without bound.
 export class RateLimiter {
   private hits = new Map<string, { count: number; resetAt: number }>();
 
   constructor(
     private max: number,
     private windowMs: number,
-  ) {}
+  ) {
+    setInterval(() => this.prune(), Math.max(windowMs, 1000)).unref();
+  }
+
+  /** Forget keys whose window has passed; returns how many were dropped. */
+  prune(now = Date.now()): number {
+    let dropped = 0;
+    for (const [k, e] of this.hits) {
+      if (now >= e.resetAt) {
+        this.hits.delete(k);
+        dropped++;
+      }
+    }
+    return dropped;
+  }
 
   /** Returns true if the attempt is allowed (and records it). */
   allow(key: string, now = Date.now()): boolean {

@@ -158,6 +158,8 @@ function main() {
       return sendJson(res, 400, { error: "bad request" });
     }
     if (!username || !password) return sendJson(res, 400, { error: "missing credentials" });
+    // Real usernames are short (Linux: ≤32 chars); cap it so junk can't bloat rate-limit keys.
+    if (username.length > 256) return sendJson(res, 400, { error: "bad request" });
 
     const ip = req.socket.remoteAddress ?? "?";
     if (!rateLimiter.allow(`${ip}|${username}`))
