@@ -97,6 +97,11 @@ test recipe in `server/README.md`. There is intentionally **no CI**; verificatio
   the subsequent `attach` fails (`can't find session`). Arm it only *after* attaching: the
   viewer's attach command does (`attach \; set-option … destroy-unattached on`), so tmux reaps
   viewers whose channel dies even when the gateway can't; it also kills them on detach.
+- **ssh2 channels are half-open: `stream.end()` only sends EOF.** A pty's `tmux attach` keeps
+  running and the channel stays open. Tear a pane down with `stream.close()`.
+- **sshd `MaxSessions` (default 10) counts every channel per connection** — each attached pane
+  *and* the exec channel every tmux command uses. With the default, a 10th pane fails to open;
+  hence `MAX_PANES_PER_USER` defaults to 8 (raise both together).
 - **`crypto.randomUUID()` is secure-context-only** — it's `undefined` over `http://<LAN-IP>`.
   Don't use it client-side; use a context-independent id.
 - **TanStack Start can't reliably serve WebSockets** — hence the separate gateway. The app

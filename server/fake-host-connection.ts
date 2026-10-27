@@ -97,6 +97,11 @@ class FakePaneStream extends EventEmitter {
     this.closed = true;
     this.emit("close");
   }
+
+  /** The gateway tears panes down with close() (a real ssh2 channel's end() only half-closes). */
+  close(): void {
+    this.end();
+  }
 }
 
 export class FakeHostConnection implements HostConnection {
@@ -121,9 +126,9 @@ export class FakeHostConnection implements HostConnection {
     return Promise.resolve(this.run(command));
   }
 
-  // Emulate the tmux control commands the gateway issues via conn.exec. (ensureSession /
-  // viewerCreate / configureServer live inside the REAL openViewer, which we replace, so
-  // they never reach here.) Order: match each distinct verb substring.
+  // Emulate the tmux control commands the gateway issues via conn.exec. (viewerCreate /
+  // configureServer live inside the REAL openViewer, which we replace, so they never reach
+  // here.) Order: match each distinct verb substring.
   private run(cmd: string): ExecResult {
     if (cmd.includes("list-sessions")) {
       const lines = [...this.sessions.entries()].map(
@@ -223,7 +228,7 @@ export class FakeHostConnection implements HostConnection {
     const stream = new FakePaneStream();
     this.streams.add(stream);
     stream.on("close", () => this.streams.delete(stream));
-    // The gateway uses only .on("data"|"close"), .write(), .setWindow(), .stderr?, .end() —
+    // The gateway uses only .on("data"|"close"), .write(), .setWindow(), .stderr?, .close() —
     // all provided. Cast across the unused ClientChannel surface (dev-only).
     return Promise.resolve(stream as unknown as ClientChannel);
   }

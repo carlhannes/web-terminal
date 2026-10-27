@@ -50,6 +50,11 @@ export class GatewayConnection {
   private readonly offConnClose: () => void;
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private alive = true;
+  private closed = false;
+  /** Tail of the control-message queue (see enqueue). */
+  private queue: Promise<void> = Promise.resolve();
+  /** Keystrokes waiting in the queue, per pane (see input). */
+  private queuedInput = new Map<string, number>();
 
   constructor(
     private ws: WebSocket,
@@ -78,7 +83,7 @@ export class GatewayConnection {
       this.touch();
     });
     ws.binaryType = "nodebuffer";
-    ws.on("message", (data, isBinary) => void this.onMessage(data, isBinary));
+    ws.on("message", (data, isBinary) => this.onMessage(data, isBinary));
     ws.on("close", () => this.cleanup());
     ws.on("error", () => this.cleanup());
     // The first snapshot can fail (sshd MaxSessions reached, connection closing). Unhandled, the
@@ -105,7 +110,7 @@ export class GatewayConnection {
     return ownsSession(session, this.user, this.prefix);
   }
 
-  private async onMessage(data: RawData, isBinary: boolean) {
+  private onMessage(data: RawData, isBinary: boolean) {
     this.touch();
     if (isBinary) return; // client sends only JSON control frames
     let msg: ClientMsg;
@@ -116,12 +121,37 @@ export class GatewayConnection {
     } catch {
       return this.err("protocol", "invalid json");
     }
-    try {
-      await this.dispatch(msg);
-    } catch (e) {
-      log.warn("dispatch failed", { type: msg.type, err: String(e) });
-      this.err("tmux", "operation failed");
-    }
+    if (msg.type === "input") return this.input(msg.session, msg.windowId, msg.data);
+    this.enqueue(msg.type, () => this.dispatch(msg));
+  }
+
+  // Control messages run strictly one at a time, in arrival order, so an attach, detach,
+  // resize or kill for the same pane can't interleave (no leaked or doubled viewer, no lost
+  // resize). tmux commands are serialized per SSH connection anyway, so this costs ~nothing.
+  // Nothing runs once the socket is gone.
+  private enqueue(what: string, job: () => Promise<void> | void) {
+    this.queue = this.queue
+      .then(() => (this.closed ? undefined : job()))
+      .catch((e) => {
+        log.warn("dispatch failed", { type: what, err: String(e) });
+        this.err("tmux", "operation failed");
+      });
+  }
+
+  // Keystrokes skip the queue (latency) once their pane is attached. Until then — typing right
+  // after a split, or during a re-attach — they wait behind the attach instead of being
+  // dropped, and later keystrokes queue behind them so their order is kept.
+  private input(session: string, windowId: string, data: string) {
+    const k = key(session, windowId);
+    const pane = this.panes.get(k);
+    if (pane && !this.queuedInput.has(k)) return void pane.stream.write(data);
+    this.queuedInput.set(k, (this.queuedInput.get(k) ?? 0) + 1);
+    this.enqueue("input", () => {
+      const left = (this.queuedInput.get(k) ?? 1) - 1;
+      if (left > 0) this.queuedInput.set(k, left);
+      else this.queuedInput.delete(k);
+      this.panes.get(k)?.stream.write(data);
+    });
   }
 
   private async dispatch(msg: ClientMsg) {
@@ -137,11 +167,6 @@ export class GatewayConnection {
         return this.attachPane(msg);
       case "detachPane":
         return this.detachPane(msg.session, msg.windowId);
-      case "input": {
-        const pane = this.panes.get(key(msg.session, msg.windowId));
-        if (pane) pane.stream.write(msg.data);
-        return;
-      }
       case "resize": {
         const pane = this.panes.get(key(msg.session, msg.windowId));
         if (pane) pane.stream.setWindow(msg.rows, msg.cols, 0, 0); // rows first (ssh2)
@@ -238,6 +263,7 @@ export class GatewayConnection {
     const windows = await this.getWindows(msg.session);
     const win = windows.find((w) => w.id === msg.windowId);
     if (!win) return this.err("tmux", "window not found");
+    if (this.closed) return; // the socket closed meanwhile
 
     const viewer = VIEWER_PREFIX + crypto.randomBytes(6).toString("hex");
     let stream: ClientChannel;
@@ -247,18 +273,31 @@ export class GatewayConnection {
         rows: msg.rows,
       });
     } catch (e) {
+      this.killViewer(viewer); // the viewer may exist even though its channel didn't open
       return this.err("tmux", `attach failed: ${String(e)}`);
     }
-    this.panes.set(k, { stream, viewer, session: msg.session, windowId: msg.windowId });
-    stream.on("data", (d: Buffer) =>
-      this.sendBinary(encodeOutputFrame(msg.session, msg.windowId, new Uint8Array(d))),
-    );
+    if (this.closed) return this.dropStream(stream, viewer); // cleanup already ran: don't leak
+
+    const pane: Pane = { stream, viewer, session: msg.session, windowId: msg.windowId };
+    this.panes.set(k, pane);
+    // A detached or replaced stream lingers until its channel closes; it must not touch the
+    // pane's current state (no stray output into a re-mounted xterm, no spurious paneExit).
+    const current = () => this.panes.get(k) === pane;
+    stream.on("data", (d: Buffer) => {
+      if (current())
+        this.sendBinary(encodeOutputFrame(msg.session, msg.windowId, new Uint8Array(d)));
+    });
     stream.stderr?.on("data", () => {});
     stream.on("close", () => {
+      if (!current()) return; // detach/kill/cleanup already tore it down
       this.panes.delete(k);
       this.killViewer(viewer); // tmux reaps an attached viewer itself; this covers the rest
       this.send({ type: "paneExit", session: msg.session, windowId: msg.windowId });
       this.stopPollIfIdle(msg.session);
+      // E.g. `exit` in a desktop's last window ends the whole session: refresh the desktop
+      // list so it disappears instead of lingering as a dead pane. Queued like any control op,
+      // since pushSessions can create a desktop (when none are left).
+      this.enqueue("listSessions", () => this.pushSessions());
     });
     this.send({ type: "attached", session: msg.session, windowId: msg.windowId });
     this.startPoll(msg.session);
@@ -269,13 +308,19 @@ export class GatewayConnection {
     const pane = this.panes.get(k);
     if (!pane) return;
     this.panes.delete(k);
-    try {
-      pane.stream.end();
-    } catch {
-      /* ignore */
-    }
-    this.killViewer(pane.viewer);
+    this.dropStream(pane.stream, pane.viewer);
     this.stopPollIfIdle(session);
+  }
+
+  // Tear a pane's stream down. close(), not end(): ssh2 channels are half-open, so end() only
+  // sends EOF and the remote `tmux attach` keeps the channel (and an sshd session) alive.
+  private dropStream(stream: ClientChannel, viewer: string) {
+    try {
+      stream.close();
+    } catch {
+      /* already closed */
+    }
+    this.killViewer(viewer);
   }
 
   private async killSession(session: string) {
@@ -283,12 +328,7 @@ export class GatewayConnection {
     for (const [k, p] of this.panes) {
       if (p.session === session) {
         this.panes.delete(k);
-        try {
-          p.stream.end();
-        } catch {
-          /* ignore */
-        }
-        this.killViewer(p.viewer);
+        this.dropStream(p.stream, p.viewer);
       }
     }
     await this.conn.exec(tmux.killSession(session));
@@ -364,17 +404,13 @@ export class GatewayConnection {
   }
 
   private cleanup() {
+    this.closed = true;
     this.offConnClose();
     clearInterval(this.heartbeat);
-    for (const p of this.panes.values()) {
-      try {
-        p.stream.end();
-      } catch {
-        /* ignore */
-      }
-      this.killViewer(p.viewer);
-    }
-    this.panes.clear();
+    const panes = [...this.panes.values()];
+    this.panes.clear(); // first, so each stream's close handler sees its pane is torn down
+    for (const p of panes) this.dropStream(p.stream, p.viewer);
+    this.queuedInput.clear();
     for (const e of this.polls.values()) clearInterval(e.timer);
     this.polls.clear();
   }

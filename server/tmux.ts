@@ -94,8 +94,6 @@ export const tmux = {
   listSessions: () => `tmux list-sessions -F '${F_SESS}' 2>/dev/null || true`,
   listWindows: (session: string) =>
     `tmux list-windows -t ${q(session)} -F '${F_WIN}' 2>/dev/null || true`,
-  ensureSession: (session: string) =>
-    `tmux has-session -t ${q(session)} 2>/dev/null || tmux new-session -d -s ${q(session)}`,
   newSession: (session: string) => `tmux new-session -d -s ${q(session)}`,
   killSession: (session: string) => `tmux kill-session -t ${q(session)}`,
   renameSession: (session: string, name: string) =>
@@ -138,7 +136,7 @@ export const tmux = {
 
   /**
    * One-time, per-connection global tmux server config (idempotent; needs a running server,
-   * so run after ensureSession). Two concerns, one round-trip:
+   * which openViewer's caller has just confirmed). Two concerns, one round-trip:
    *
    * 1. Clipboard (OSC 52): `allow-passthrough on` unblocks the tmux DCS wrapper apps use
    *    under $TMUX (e.g. Claude Code, neovim); `set-clipboard on` forwards their OSC 52 to
