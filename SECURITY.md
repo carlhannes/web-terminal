@@ -36,6 +36,9 @@ See [`deploy/README.md`](deploy/README.md) for the full production setup.
 
 - **Password auth only** — no SSH keys, MFA, or keyboard-interactive.
 - The easy `deploy/run-local.sh` path uses a **self-signed** cert for LAN access (browser
-  warning) and trust-on-first-use host keys — for evaluation, not production.
+  warning), and until you enable production mode (`NODE_ENV=production` + a pinned
+  `SSH_KNOWN_HOSTS` + `ALLOWED_ORIGIN` in `deploy/service.env` — see
+  [`deploy/README.md`](deploy/README.md)) the gateway accepts **any** SSH host key and any
+  browser origin — fine for evaluation, not production.
 - The connection registry is **in-memory / single-instance** (no HA; a gateway restart
   drops sessions, though tmux on the host persists them).

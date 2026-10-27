@@ -129,14 +129,42 @@ podman volume import webterm-layouts layouts.tar      # restore
 podman volume rm     webterm-layouts                  # purge (resets everyone's layout)
 ```
 
+### Production mode (hardening the boot service)
+
+By default the gateway runs in **dev mode**: any SSH host key is accepted and any browser
+origin may connect. `run-local.sh` passes gateway settings from its environment through to the
+gateway container (see `.env.example`), so turn on production mode in `deploy/service.env`:
+
+```sh
+# deploy/service.env
+NODE_ENV=production
+SSH_HOST=10.0.0.5                          # the host's LAN IP (stable across reboots)
+SSH_KNOWN_HOSTS=/etc/webterm/known_hosts   # pinned host key, mounted read-only
+ALLOWED_ORIGIN=https://10.0.0.5:8443,http://localhost:8080   # every URL you open it at
+```
+
+```sh
+sudo mkdir -p /etc/webterm
+ssh-keyscan -p 22 10.0.0.5 | sudo tee /etc/webterm/known_hosts   # same address as SSH_HOST
+systemctl --user restart web-terminal
+```
+
+- The key is matched against **exactly** `SSH_HOST` (`[host]:port` for a non-22 port), so
+  keyscan the same address. The default `host.containers.internal` only resolves inside
+  containers, which is why the example pins the LAN IP.
+- Use a dedicated `known_hosts` copy as above: it is relabeled for SELinux when mounted.
+- Production defaults `COOKIE_SECURE=true`, so open it over HTTPS.
+- If the gateway won't start or logins fail, read `podman logs webterm-gateway`: a missing
+  `SSH_KNOWN_HOSTS` stops it at startup, a key mismatch logs `reason:"host-key"`, and a URL
+  missing from `ALLOWED_ORIGIN` gets HTTP 403.
+
 ### Production with a real domain (trusted cert)
 
 The boot service serves a **self-signed** cert (fine for LAN/IP). For a public domain with a
 browser-trusted cert, front the app + gateway with a reverse proxy that does ACME —
 `deploy/Caddyfile` is a ready template (set `SITE_ADDRESS=your-domain`; it routes `/ws`+`/auth`
-→ gateway and everything else → app). Then set `NODE_ENV=production`, a pinned
-`SSH_KNOWN_HOSTS` (`ssh-keyscan -p 22 your-host > /etc/webterm/known_hosts`), `COOKIE_SECURE=true`,
-and `ALLOWED_ORIGIN=https://your-domain` in `deploy/service.env`.
+→ gateway and everything else → app) — and give the gateway the production settings above,
+with `ALLOWED_ORIGIN=https://your-domain`.
 
 ---
 

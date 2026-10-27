@@ -15,6 +15,8 @@
 #   deploy/run-local.sh down     # stop + remove everything
 #
 # Override defaults via env: ENGINE, HTTP_PORT, HTTPS_PORT, NETWORK, IMAGE, SSH_HOST, SSH_PORT.
+# Gateway settings (NODE_ENV, ALLOWED_ORIGIN, SSH_KNOWN_HOSTS, IDLE_TIMEOUT_MS, …) are passed
+# through to the gateway container when set — see "gateway settings" below and .env.example.
 set -euo pipefail
 
 # Pick a container engine (prefer podman; fall back to docker).
@@ -77,6 +79,24 @@ if [ ! -f "$CERT_DIR/webterm.crt" ] || [ ! -f "$CERT_DIR/webterm.key" ]; then
   chmod 600 "$CERT_DIR/webterm.key"
 fi
 
+# --- gateway settings, validated BEFORE the running stack is torn down ---
+# Gateway settings from the environment (e.g. deploy/service.env via the boot service) are
+# passed through when set, so the documented production hardening and tuning apply; unset ones
+# keep the gateway's defaults. Names: see server/config.ts / .env.example.
+GATEWAY_ARGS=()
+for v in NODE_ENV ALLOWED_ORIGIN COOKIE_SECURE IDLE_TIMEOUT_MS SESSION_TTL_MS LIST_POLL_MS \
+  MAX_DESKTOPS_PER_USER MAX_PANES_PER_USER AUTH_RATE_MAX AUTH_RATE_WINDOW_MS SESSION_PREFIX; do
+  if [ -n "${!v:-}" ]; then GATEWAY_ARGS+=(-e "$v=${!v}"); fi
+done
+# Host-key pinning: mount the known_hosts file read-only at a fixed path in the container.
+# Point it at a dedicated copy (it is relabeled for SELinux), e.g. /etc/webterm/known_hosts.
+if [ -n "${SSH_KNOWN_HOSTS:-}" ]; then
+  [ -r "$SSH_KNOWN_HOSTS" ] || { echo "error: SSH_KNOWN_HOSTS is not readable: $SSH_KNOWN_HOSTS" >&2; exit 1; }
+  GATEWAY_ARGS+=(-e SSH_KNOWN_HOSTS=/etc/webterm/known_hosts
+    -v "$SSH_KNOWN_HOSTS:/etc/webterm/known_hosts:ro,Z")
+fi
+if [ "${#GATEWAY_ARGS[@]}" -gt 0 ]; then echo "==> Gateway settings: ${GATEWAY_ARGS[*]}"; fi
+
 echo "==> Cleaning any previous run…"
 remove_containers
 
@@ -104,6 +124,7 @@ echo "==> Starting gateway (SSH -> $SSH_HOST:$SSH_PORT)…"
   -e GATEWAY_BIND=0.0.0.0 -e SSH_HOST="$SSH_HOST" -e SSH_PORT="$SSH_PORT" \
   -e LAYOUT_DIR="$LAYOUT_DIR_IN_CONTAINER" \
   -v "$LAYOUT_VOL:$LAYOUT_DIR_IN_CONTAINER" \
+  "${GATEWAY_ARGS[@]}" \
   "$IMAGE" npm run gateway:start >/dev/null
 
 echo "==> Starting reverse proxy (HTTP 127.0.0.1:${HTTP_PORT}, HTTPS :${HTTPS_PORT})…"
