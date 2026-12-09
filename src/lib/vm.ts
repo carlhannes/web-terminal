@@ -45,6 +45,12 @@ export interface Machine {
   keyboard?: string | null;
 }
 
+/**
+ * The extra that installs the driver for a GPU slice in a machine, on a host that has it under
+ * this name. A machine with a GPU and without it is told to install it.
+ */
+export const GPU_DRIVER_EXTRA = "nvidia";
+
 /** A graphical screen inside a machine (the extra `screens`; `desk` there). */
 export interface Screen {
   /** 1 to 9: X display :10n in the machine. */
