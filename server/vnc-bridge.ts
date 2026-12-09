@@ -12,6 +12,9 @@ import { log } from "./log";
 // between the browser's VNC client and the machine's VNC server on the host's loopback. The
 // browser names only the machine: the port comes from the VM API, the address is always the
 // host's loopback, and the bytes travel through the user's own SSH connection.
+
+const MAX_WAITING_BYTES = 4 << 20;
+
 export async function bridgeVnc(
   ws: WebSocket,
   conn: HostConnection,
@@ -46,8 +49,14 @@ export async function bridgeVnc(
     touch();
     screen.write(data as Buffer);
   });
+  // A browser that reads slower than the screen changes must slow the screen down, not fill the
+  // gateway's memory: stop reading while too much is waiting to be sent.
   screen.on("data", (d: Buffer) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(d);
+    if (ws.readyState !== WebSocket.OPEN) return;
+    ws.send(d, () => {
+      if (ws.bufferedAmount < MAX_WAITING_BYTES) screen.resume();
+    });
+    if (ws.bufferedAmount >= MAX_WAITING_BYTES) screen.pause();
   });
   screen.on("error", () => ws.close(CLOSE_NO_SCREEN, "the screen went away"));
   screen.on("close", () => ws.close(CLOSE_NO_SCREEN, "the screen went away"));
