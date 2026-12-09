@@ -8,6 +8,7 @@ import { PowerControls } from "@/components/machines/PowerControls";
 import { WorkRow } from "@/components/machines/WorkRow";
 import { ScheduleForm } from "@/components/machines/ScheduleForm";
 import { Settings } from "@/components/machines/Settings";
+import { Screens } from "@/components/machines/Screens";
 import { Snapshots } from "@/components/machines/Snapshots";
 import { StaleNotice } from "@/components/machines/StaleNotice";
 import { StateLabel } from "@/components/machines/StateLabel";
@@ -137,6 +138,7 @@ function OwnSections({ machine: m, reload }: { machine: Machine; reload: () => P
   const snapshots = useVm<Snapshot[]>(`/machines/${m.name}/snapshots`);
   return (
     <>
+      {m.state === "running" && <Screens machine={m} />}
       <Snapshots machine={m} snapshots={snapshots} onRestored={reload} />
       <Backups
         machine={m}

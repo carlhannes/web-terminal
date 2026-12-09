@@ -7,10 +7,10 @@ export interface WorkspacesApi {
   /** The user's workspaces, as the host lists them. */
   sessions: SessionInfo[];
   /**
-   * Show the machine's terminals, or its console: in a workspace that is already in the
-   * machine, or a new one.
+   * Show the machine's terminals, or one of its screens ("console" or a screen's number): in a
+   * workspace that is already in the machine, or a new one.
    */
-  openMachine: (machine: string, what: "terminal" | "console") => void;
+  openMachine: (machine: string, what: "terminal" | string) => void;
 }
 
 export const WorkspacesContext = createContext<WorkspacesApi | null>(null);

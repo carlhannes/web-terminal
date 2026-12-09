@@ -23,6 +23,8 @@ interface Props {
   buttonClassName?: string;
   buttonStyle?: React.CSSProperties;
   title?: string;
+  /** The list is opening: a moment to refresh what it shows. */
+  onOpen?: () => void;
 }
 
 const ENABLED_ITEM = '[role="menuitem"]:not([aria-disabled="true"])';
@@ -35,7 +37,15 @@ const itemClass =
  * Space opens it, the arrow keys move, Escape closes it and returns to the button. The list is
  * placed in the viewport (position: fixed), so it is never clipped by a scrolling container.
  */
-export function Menu({ label, children, items, buttonClassName, buttonStyle, title }: Props) {
+export function Menu({
+  label,
+  children,
+  items,
+  buttonClassName,
+  buttonStyle,
+  title,
+  onOpen,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -98,7 +108,10 @@ export function Menu({ label, children, items, buttonClassName, buttonStyle, tit
         aria-haspopup="menu"
         aria-expanded={open}
         title={title}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
         className={buttonClassName}
         style={buttonStyle}
       >

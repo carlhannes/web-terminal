@@ -74,6 +74,9 @@ class TestHost implements HostConnection {
   forward(port: number) {
     return this.inner.forward(port);
   }
+  stream(command: string) {
+    return this.inner.stream(command);
+  }
   onClose(cb: () => void) {
     return this.inner.onClose(cb);
   }

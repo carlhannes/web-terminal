@@ -43,6 +43,22 @@ export interface Machine {
   opts?: string[] | null;
 }
 
+/** A graphical screen inside a machine (the extra `screens`; `desk` there). */
+export interface Screen {
+  /** 1 to 9: X display :10n in the machine. */
+  n: number;
+  name: string;
+  size: string;
+  /** Who made it ("" when not said). */
+  by: string;
+  created: number;
+  running: boolean;
+}
+
+/** How a screen is called in the app: its name, unless that is only its number. */
+export const screenTitle = (s: Pick<Screen, "n" | "name">) =>
+  s.name === `screen-${s.n}` ? `Screen ${s.n}` : s.name;
+
 export interface Host {
   cpus: number;
   memory: number;

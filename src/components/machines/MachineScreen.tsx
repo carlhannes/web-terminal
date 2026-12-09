@@ -3,7 +3,7 @@ import type RFB from "@novnc/novnc";
 
 import { Button } from "@/components/ui/Button";
 import { gatewayWsUrl } from "@/lib/terminal-gateway";
-import { vmCall, VmError, type Machine } from "@/lib/vm";
+import { vmCall, VmError, type Machine, type Screen } from "@/lib/vm";
 
 // A machine's screen: noVNC draws it, the gateway carries the VNC stream (server/vnc-bridge.ts).
 // Shown as a tab in a workspace in the machine, or on a browser tab of its own.
@@ -11,12 +11,18 @@ import { vmCall, VmError, type Machine } from "@/lib/vm";
 type Phase = { is: "connecting" } | { is: "connected" } | { is: "ended"; why: string };
 
 /** Why there is no picture: ask the VM API, since a closed socket does not say. */
-async function whyEnded(name: string): Promise<string> {
+async function whyEnded(name: string, screen: string): Promise<string> {
   try {
     const m = await vmCall<Machine>("GET", `/machines/${encodeURIComponent(name)}`);
-    if (!m.display)
-      return `${name} has no screen. It can get one in its settings, while it is stopped.`;
-    if (m.state !== "running") return `${name} is ${m.state}. Start it to see its screen.`;
+    if (m.state !== "running") return `${name} is ${m.state}. Start it to see its screens.`;
+    if (screen === "console") {
+      if (!m.display)
+        return `${name} has no console. It can get one in its settings, while it is stopped.`;
+    } else {
+      const there = await vmCall<Screen[]>("GET", `/machines/${encodeURIComponent(name)}/screens`);
+      if (!there.some((s) => String(s.n) === screen))
+        return `Screen ${screen} is no longer there: it was removed in the machine.`;
+    }
     return "The connection to the screen was lost.";
   } catch (e) {
     if (e instanceof VmError && e.status === 404) return `There is no machine called ${name}.`;
@@ -26,13 +32,15 @@ async function whyEnded(name: string): Promise<string> {
 
 interface Props {
   name: string;
+  /** "console" (the machine's own screen, the default) or a screen's number. */
+  screen?: string;
   /** The start of the bar above the screen: the way back, on a page of its own. */
   lead?: ReactNode;
   /** The end of the bar. */
   trail?: ReactNode;
 }
 
-export function MachineScreen({ name, lead, trail }: Props) {
+export function MachineScreen({ name, screen: which = "console", lead, trail }: Props) {
   const holder = useRef<HTMLDivElement>(null);
   const screen = useRef<RFB | null>(null);
   const [phase, setPhase] = useState<Phase>({ is: "connecting" });
@@ -44,7 +52,8 @@ export function MachineScreen({ name, lead, trail }: Props) {
     // Loaded on demand: only a screen needs the VNC client.
     void import("@novnc/novnc").then(({ default: Rfb }) => {
       if (gone || !holder.current) return;
-      const rfb = new Rfb(holder.current, gatewayWsUrl(`/vnc/${encodeURIComponent(name)}`));
+      const path = `/vnc/${encodeURIComponent(name)}${which === "console" ? "" : `/${which}`}`;
+      const rfb = new Rfb(holder.current, gatewayWsUrl(path));
       rfb.scaleViewport = true;
       rfb.background = "#000";
       rfb.addEventListener("connect", () => {
@@ -53,7 +62,7 @@ export function MachineScreen({ name, lead, trail }: Props) {
       });
       rfb.addEventListener("disconnect", () => {
         screen.current = null;
-        if (!gone) void whyEnded(name).then((why) => gone || setPhase({ is: "ended", why }));
+        if (!gone) void whyEnded(name, which).then((why) => gone || setPhase({ is: "ended", why }));
       });
       screen.current = rfb;
     });
@@ -62,7 +71,7 @@ export function MachineScreen({ name, lead, trail }: Props) {
       screen.current?.disconnect();
       screen.current = null;
     };
-  }, [name, attempt]);
+  }, [name, which, attempt]);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-black text-foreground">

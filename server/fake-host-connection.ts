@@ -214,6 +214,11 @@ export class FakeHostConnection implements HostConnection {
     return Promise.resolve(stream as unknown as ClientChannel);
   }
 
+  /** No fake screens in machines either. */
+  stream(_command: string): Promise<Duplex> {
+    return Promise.reject(new Error("no screens in the fake host"));
+  }
+
   /** Every forwarded port is the fake VM API, except the machines' screens (no fake VNC). */
   forward(port: number): Promise<Duplex> {
     if (port >= 5900 && port < 6000) return Promise.reject(new Error("connection refused"));

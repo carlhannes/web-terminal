@@ -80,6 +80,11 @@ function machine(name: string, over: Partial<Machine> = {}): Machine {
   };
 }
 
+const fakeScreens = new Map<
+  string,
+  { n: number; name: string; size: string; by: string; created: number; running: boolean }[]
+>();
+
 const machines = new Map<string, Machine>(
   [
     machine("dev", { display: { port: 5900 } }),
@@ -233,6 +238,43 @@ const ROUTES: Route[] = [
     }),
   ],
   ["GET", /^\/releases$/, () => ["26.04", "24.04"]],
+  // Screens in a machine: listed and made, but there is no picture to show (no fake VNC).
+  [
+    "GET",
+    /^\/machines\/([^/]+)\/screens$/,
+    (n) => (ours(n).state === "running" ? (fakeScreens.get(n) ?? []) : []),
+  ],
+  [
+    "POST",
+    /^\/machines\/([^/]+)\/screen-new$/,
+    (n, body) => {
+      const list = fakeScreens.get(n) ?? [];
+      const free = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((i) => !list.some((x) => x.n === i));
+      if (!free) throw new Fail(400, "there are 9 screens, the most there can be");
+      const made = {
+        n: free,
+        name: String(body.screen ?? `screen-${free}`),
+        size: String(body.size ?? "1920x1080"),
+        by: String(body.by ?? ""),
+        created: Math.floor(Date.now() / 1000),
+        running: true,
+      };
+      fakeScreens.set(n, [...list, made]);
+      return made;
+    },
+  ],
+  [
+    "POST",
+    /^\/machines\/([^/]+)\/screen-rm$/,
+    (n, body) => {
+      const key = String(body.screen);
+      fakeScreens.set(
+        n,
+        (fakeScreens.get(n) ?? []).filter((x) => String(x.n) !== key && x.name !== key),
+      );
+      return { removed: key };
+    },
+  ],
   [
     "POST",
     /^\/machines\/([^/]+)\/opts$/,

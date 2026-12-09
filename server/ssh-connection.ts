@@ -33,6 +33,12 @@ export interface HostConnection {
    * AllowTcpForwarding (the default).
    */
   forward(port: number): Promise<Duplex>;
+  /**
+   * Run a command on the host and return its stdin and stdout as one byte stream (its stderr is
+   * dropped). For long-lived streams, so not in the queue of `exec`. The caller builds the
+   * command from validated parts only.
+   */
+  stream(command: string): Promise<Duplex>;
   /** Call `cb` when the connection closes. Returns an unsubscribe function. */
   onClose(cb: () => void): () => void;
   destroy(): void;
@@ -189,6 +195,17 @@ export class UserConnection implements HostConnection {
           else resolve(stream);
         },
       );
+    });
+  }
+
+  stream(command: string): Promise<Duplex> {
+    return new Promise((resolve, reject) => {
+      if (this.closed) return reject(new Error("connection closed"));
+      this.client.exec(command, (err, channel) => {
+        if (err) return reject(err);
+        channel.stderr.resume(); // read and dropped, so that it cannot stall the channel
+        resolve(channel);
+      });
     });
   }
 

@@ -24,7 +24,7 @@ import { WorkspaceRail } from "@/components/terminal/WorkspaceRail";
 import { MachineDown } from "@/components/terminal/MachineDown";
 import { WorkspacesContext } from "@/components/terminal/workspaces-context";
 import { MachineScreen } from "@/components/machines/MachineScreen";
-import { Menu } from "@/components/ui/Menu";
+import { Menu, type MenuItem } from "@/components/ui/Menu";
 import { colorForWorkspace } from "@/components/terminal/workspace-colors";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Notice } from "@/components/ui/Notice";
@@ -33,7 +33,7 @@ import { useTerminalGateway } from "@/hooks/useTerminalGateway";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { signOut } from "@/lib/session";
-import { useVm, type Machine } from "@/lib/vm";
+import { screenTitle, useVm, vmCall, type Machine, type Screen } from "@/lib/vm";
 import { workspaceNumber } from "../../../server/protocol";
 
 type SplitIntent = {
@@ -70,7 +70,12 @@ function tabLabel(
   return (cwd && basename(cwd)) || "Terminal";
 }
 
-const screenLabel = (screen: string) => (screen === "console" ? "Console" : `Screen ${screen}`);
+/** A screen tab's label: "Console", or the screen's name as the machine lists it. */
+const screenLabel = (screen: string, list?: Screen[]) => {
+  if (screen === "console") return "Console";
+  const s = list?.find((x) => String(x.n) === screen);
+  return s ? screenTitle(s) : `Screen ${screen}`;
+};
 
 interface Props {
   /**
@@ -118,7 +123,7 @@ export function Workspaces({ page }: Props) {
   const prevSessionNames = useRef<string[]>([]);
   const wantNewest = useRef(false);
   // A machine's terminals or console were asked for from its page; a workspace is on its way.
-  const pendingOpen = useRef<{ machine: string; console: boolean } | null>(null);
+  const pendingOpen = useRef<{ machine: string; screen: string } | null>(null);
   // A screen to open as soon as its workspace's layout is there.
   const pendingScreen = useRef<{ session: string; screen: string } | null>(null);
   // Which tmux session each workspace name stood for, to notice when a name is used again.
@@ -207,8 +212,8 @@ export function Workspaces({ page }: Props) {
         setActiveSession(added);
         wantNewest.current = false;
         setAdding(false);
-        if (pendingOpen.current?.console)
-          pendingScreen.current = { session: added, screen: "console" };
+        if (pendingOpen.current)
+          pendingScreen.current = { session: added, screen: pendingOpen.current.screen };
         pendingOpen.current = null;
       }
     }
@@ -309,9 +314,10 @@ export function Workspaces({ page }: Props) {
     setActiveSession(name);
     if (page) void navigate({ to: "/app" }); // from the machines, back to the terminals
   }
-  function addWorkspace(machine?: string, withConsole = false) {
+  /** A new workspace: on the host, or in a machine, then with one of its screens in front. */
+  function addWorkspace(machine?: string, screen?: string) {
     setProblem(null);
-    pendingOpen.current = withConsole && machine ? { machine, console: true } : null;
+    pendingOpen.current = screen && machine ? { machine, screen } : null;
     wantNewest.current = true;
     setAdding(true);
     client.newSession(machine);
@@ -346,12 +352,12 @@ export function Workspaces({ page }: Props) {
     // Back to the terminal tab that was in front before it.
     if (activeScreen === screen) setScreenBySession((p) => ({ ...p, [activeSession]: "" }));
   }
-  function openMachine(machine: string, what: "terminal" | "console") {
+  function openMachine(machine: string, what: "terminal" | string) {
     void navigate({ to: "/app" });
     const there = sessions.find((s) => s.machine === machine);
-    if (!there) return addWorkspace(machine, what === "console");
+    if (!there) return addWorkspace(machine, what === "terminal" ? undefined : what);
     setActiveSession(there.name);
-    if (what === "console") pendingScreen.current = { session: there.name, screen: "console" };
+    if (what !== "terminal") pendingScreen.current = { session: there.name, screen: what };
     else setScreenBySession((p) => ({ ...p, [there.name]: "" }));
   }
   function addTab() {
@@ -431,6 +437,45 @@ export function Workspaces({ page }: Props) {
   const connecting = status === "connecting" || status === "reconnecting";
   // The machine the active workspace is in, as the host describes it now.
   const machineHere = machines?.find((m) => m.name === activeWorkspace?.machine);
+  // Its graphical screens (the extra "screens"): loaded when the tab bar's + opens.
+  const machineScreens = useVm<Screen[]>(
+    machineHere?.state === "running" && machineHere.ours
+      ? `/machines/${machineHere.name}/screens`
+      : null,
+  );
+  /** The + menu's part for the machine's screens: each one, and a new one. */
+  const screenItems = (): MenuItem[] => {
+    if (!machineHere?.ours || machineHere.state !== "running" || !activeSession) return [];
+    const session = activeSession;
+    if (!machineScreens.data)
+      return [
+        {
+          label: "Screens",
+          hint: machineScreens.error ?? "Loading the machine's screens…",
+          disabled: true,
+        },
+      ];
+    return [
+      ...machineScreens.data.map((sc) => ({
+        label: screenTitle(sc),
+        hint: [sc.size, sc.by && `made by ${sc.by}`, screens.includes(String(sc.n)) && "open"]
+          .filter(Boolean)
+          .join(", "),
+        onSelect: () => openScreen(session, String(sc.n)),
+      })),
+      {
+        label: "New screen",
+        hint: "A desktop of its own in the machine",
+        onSelect: () =>
+          void vmCall<Screen>("POST", `/machines/${machineHere.name}/screen-new`, {})
+            .then((sc) => {
+              void machineScreens.reload();
+              openScreen(session, String(sc.n));
+            })
+            .catch((e: Error) => setProblem(`Could not make a screen: ${e.message}`)),
+      },
+    ];
+  };
   const rail = (orientation: "vertical" | "horizontal") => (
     <WorkspaceRail
       orientation={orientation}
@@ -581,13 +626,13 @@ export function Workspaces({ page }: Props) {
                       onClick={() => activeSession && openScreen(activeSession, id)}
                       className="flex cursor-pointer items-center gap-1.5 after:absolute after:inset-0 after:content-['']"
                     >
-                      <Monitor size={12} aria-hidden /> {screenLabel(id)}
+                      <Monitor size={12} aria-hidden /> {screenLabel(id, machineScreens.data)}
                     </button>
                     <button
                       type="button"
                       onClick={() => closeScreen(id)}
                       className={`touch-visible relative z-10 rounded p-0.5 hover:bg-muted focus-visible:opacity-100 group-hover:opacity-100 ${isActive ? "" : "opacity-0"}`}
-                      aria-label={`Close tab ${screenLabel(id)}`}
+                      aria-label={`Close tab ${screenLabel(id, machineScreens.data)}`}
                       title="Close the tab. The machine and its screen go on."
                     >
                       <X size={11} />
@@ -612,15 +657,18 @@ export function Workspaces({ page }: Props) {
                           label: "Console",
                           hint: screens.includes("console")
                             ? "Already open: go to it"
-                            : "The machine's own screen",
+                            : "The machine's own screen: how it starts, its login",
                           onSelect: () => activeSession && openScreen(activeSession, "console"),
                         }
                       : {
                           label: "Console",
-                          hint: "This machine has no screen. Its settings can give it one while it is stopped.",
+                          hint: "This machine has no console. Its settings can give it one while it is stopped.",
                           disabled: true,
                         },
+                    { separator: true },
+                    ...screenItems(),
                   ]}
+                  onOpen={() => void machineScreens.reload()}
                 >
                   <Plus size={14} />
                 </Menu>
@@ -671,9 +719,10 @@ export function Workspaces({ page }: Props) {
                   <MachineScreen
                     key={`${activeSession}:${activeScreen}`}
                     name={activeWorkspace.machine}
+                    screen={activeScreen}
                     trail={
                       <a
-                        href={`/machines/${activeWorkspace.machine}/screen`}
+                        href={`/machines/${activeWorkspace.machine}/screen${activeScreen === "console" ? "" : `?n=${activeScreen}`}`}
                         target="_blank"
                         rel="noreferrer"
                         title="Open in a browser tab of its own"

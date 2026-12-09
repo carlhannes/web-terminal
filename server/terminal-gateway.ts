@@ -12,8 +12,8 @@ import { UserConnection, classifyConnectError, type HostConnection } from "./ssh
 import { GatewayConnection } from "./gateway-connection";
 import { CLOSE_SESSION_ENDED } from "./protocol";
 import { originAllowed, readBody, sendJson } from "./http-util";
-import { handleVm, MACHINE_RE } from "./vm-proxy";
-import { bridgeVnc } from "./vnc-bridge";
+import { handleVm } from "./vm-proxy";
+import { bridgeVnc, vncTarget } from "./vnc-bridge";
 import { log } from "./log";
 
 // ----------------------------- helpers -----------------------------
@@ -176,10 +176,10 @@ function main() {
   server.on("upgrade", (req, socket, head) => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      // `/ws`: the terminals. `/vnc/<machine>`: that machine's screen (optional, vnc-bridge.ts).
-      const screen = /^\/vnc\/([^/]+)$/.exec(url.pathname)?.[1];
-      if (url.pathname !== "/ws" && !(screen && MACHINE_RE.test(screen)))
-        return void socket.destroy();
+      // `/ws`: the terminals. `/vnc/<machine>`: that machine's console, `/vnc/<machine>/<n>` its
+      // screen n (optional, vnc-bridge.ts).
+      const vnc = vncTarget(url.pathname);
+      if (url.pathname !== "/ws" && !vnc) return void socket.destroy();
       if (!originAllowed(req.headers.origin, cfg)) {
         socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
         return void socket.destroy();
@@ -198,7 +198,7 @@ function main() {
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
         const touch = () => registry.touch(sid);
-        if (screen) void bridgeVnc(ws, conn, cfg, screen, touch);
+        if (vnc) void bridgeVnc(ws, conn, cfg, vnc.machine, vnc.screen, touch);
         else new GatewayConnection(ws, conn, cfg, layoutStore, touch);
       });
     } catch {
