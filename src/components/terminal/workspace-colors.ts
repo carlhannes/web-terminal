@@ -1,7 +1,7 @@
 import { workspaceNumber } from "../../../server/protocol";
 
 // 8 distinct workspace accent colors — cycled by workspace number. Single source of truth for
-// workspace coloring, shared by WorkspaceRail (the chooser buttons) and app.tsx (tab-bar
+// workspace coloring, shared by WorkspaceRail (the chooser buttons) and Workspaces (tab-bar
 // accent). Kept in its own module so WorkspaceRail only exports a component (react-refresh).
 const WORKSPACE_COLORS = [
   "oklch(0.72 0.17 250)", // blue
