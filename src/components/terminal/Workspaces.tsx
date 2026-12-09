@@ -70,8 +70,6 @@ function tabLabel(
   return (cwd && basename(cwd)) || "Terminal";
 }
 
-/** A screen's tab id beside the terminals' ("tab-…"). */
-const screenTab = (screen: string) => `screen:${screen}`;
 const screenLabel = (screen: string) => (screen === "console" ? "Console" : `Screen ${screen}`);
 
 interface Props {
@@ -95,6 +93,8 @@ export function Workspaces({ page }: Props) {
   const [layouts, setLayouts] = useState<Record<string, WorkspaceLayout>>({});
   const [activeSession, setActiveSession] = useState<string | null>(null);
   const [activeTabBySession, setActiveTabBySession] = useState<Record<string, string>>({});
+  // The screen in front of the terminals, per workspace (none: the active terminal tab is).
+  const [screenBySession, setScreenBySession] = useState<Record<string, string>>({});
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
   // Live working directory per tmux window (windowId -> #{pane_current_path}); drives the
   // default tab label when the user hasn't set a custom name. Pushed by the windows poll.
@@ -161,12 +161,14 @@ export function Workspaces({ page }: Props) {
       } else {
         // a new tab: reconcile names orphan tabs `tab-<windowId>` deterministically
         setActiveTabBySession((p) => ({ ...p, [session]: `tab-${windowId}` }));
+        setScreenBySession((p) => ({ ...p, [session]: "" }));
       }
       setFocusedWindowId(windowId);
     });
     const offError = client.onError((scope, message) => {
       setAdding(false);
       wantNewest.current = false;
+      pendingOpen.current = null;
       // "protocol" errors are bugs of ours, not something the user can act on: console only.
       if (scope !== "protocol") setProblem(message);
     });
@@ -193,6 +195,7 @@ export function Workspaces({ page }: Props) {
     };
     setLayouts(drop);
     setActiveTabBySession(drop);
+    setScreenBySession(drop);
   }, [sessions]);
 
   // First/changed sessions: keep a valid active workspace.
@@ -282,7 +285,7 @@ export function Workspaces({ page }: Props) {
   const activeTabId = activeSession ? activeTabBySession[activeSession] : undefined;
   // The machine's screens open as tabs after the terminals (only in a workspace in a machine).
   const screens = activeWorkspace?.machine ? (activeLayout?.screens ?? []) : [];
-  const activeScreen = screens.find((id) => screenTab(id) === activeTabId);
+  const activeScreen = screens.find((id) => id === screenBySession[activeSession ?? ""]);
   // The terminal tab in front, or the one that was when a screen took the front.
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const terminalsShown = page === undefined && activeScreen === undefined;
@@ -306,8 +309,9 @@ export function Workspaces({ page }: Props) {
     setActiveSession(name);
     if (page) void navigate({ to: "/app" }); // from the machines, back to the terminals
   }
-  function addWorkspace(machine?: string) {
+  function addWorkspace(machine?: string, withConsole = false) {
     setProblem(null);
+    pendingOpen.current = withConsole && machine ? { machine, console: true } : null;
     wantNewest.current = true;
     setAdding(true);
     client.newSession(machine);
@@ -317,7 +321,9 @@ export function Workspaces({ page }: Props) {
     client.killSession(session.name);
   }
   function selectTab(tabId: string) {
-    if (activeSession) setActiveTabBySession((p) => ({ ...p, [activeSession]: tabId }));
+    if (!activeSession) return;
+    setActiveTabBySession((p) => ({ ...p, [activeSession]: tabId }));
+    setScreenBySession((p) => ({ ...p, [activeSession]: "" }));
   }
   function openScreen(session: string, screen: string) {
     setLayouts((p) => {
@@ -325,7 +331,7 @@ export function Workspaces({ page }: Props) {
       if (!cur || cur.screens?.includes(screen)) return p;
       return { ...p, [session]: { ...cur, screens: [...(cur.screens ?? []), screen] } };
     });
-    setActiveTabBySession((p) => ({ ...p, [session]: screenTab(screen) }));
+    setScreenBySession((p) => ({ ...p, [session]: screen }));
   }
   function closeScreen(screen: string) {
     if (!activeSession) return;
@@ -337,19 +343,16 @@ export function Workspaces({ page }: Props) {
         [activeSession]: { ...cur, screens: cur.screens?.filter((s) => s !== screen) },
       };
     });
-    if (activeScreen === screen) selectTab(tabs[0]?.id ?? "");
+    // Back to the terminal tab that was in front before it.
+    if (activeScreen === screen) setScreenBySession((p) => ({ ...p, [activeSession]: "" }));
   }
   function openMachine(machine: string, what: "terminal" | "console") {
     void navigate({ to: "/app" });
     const there = sessions.find((s) => s.machine === machine);
-    if (!there) {
-      pendingOpen.current = { machine, console: what === "console" };
-      return addWorkspace(machine);
-    }
+    if (!there) return addWorkspace(machine, what === "console");
     setActiveSession(there.name);
     if (what === "console") pendingScreen.current = { session: there.name, screen: "console" };
-    else if (layouts[there.name]?.tabs[0])
-      setActiveTabBySession((p) => ({ ...p, [there.name]: layouts[there.name].tabs[0].id }));
+    else setScreenBySession((p) => ({ ...p, [there.name]: "" }));
   }
   function addTab() {
     if (!activeSession) return;
@@ -575,7 +578,7 @@ export function Workspaces({ page }: Props) {
                     <button
                       type="button"
                       aria-current={isActive || undefined}
-                      onClick={() => selectTab(screenTab(id))}
+                      onClick={() => activeSession && openScreen(activeSession, id)}
                       className="flex cursor-pointer items-center gap-1.5 after:absolute after:inset-0 after:content-['']"
                     >
                       <Monitor size={12} aria-hidden /> {screenLabel(id)}
@@ -686,17 +689,24 @@ export function Workspaces({ page }: Props) {
               {activeTab && activeLeaf ? (
                 isMobile ? (
                   // Mobile: ignore the split layout — show only the active leaf full-screen.
-                  <TerminalPane
-                    key={activeLeaf}
-                    client={client}
-                    session={activeSession as string}
-                    windowId={activeLeaf}
-                    active
-                    visible={terminalsShown}
-                    status={status}
-                    zoom={zoomByWindowId[activeLeaf] ?? 1}
-                    onFocus={() => setFocusedWindowId(activeLeaf)}
-                  />
+                  // Under a screen it is hidden like the wide screens' tabs, so it cannot take keys.
+                  <div
+                    className="h-full"
+                    style={terminalsShown ? undefined : { visibility: "hidden" }}
+                    inert={!terminalsShown}
+                  >
+                    <TerminalPane
+                      key={activeLeaf}
+                      client={client}
+                      session={activeSession as string}
+                      windowId={activeLeaf}
+                      active
+                      visible={terminalsShown}
+                      status={status}
+                      zoom={zoomByWindowId[activeLeaf] ?? 1}
+                      onFocus={() => setFocusedWindowId(activeLeaf)}
+                    />
+                  </div>
                 ) : (
                   // Wide screens: keep EVERY tab of the active workspace mounted and attached, showing
                   // only the active one. Hidden tabs use visibility:hidden (NOT display:none) so

@@ -27,9 +27,11 @@ export function PowerControls({ machine: m, onChanged }: Props) {
   const actions = powerFor(m.state);
   const open = (useWorkspaces()?.sessions ?? []).filter((s) => s.machine === m.name);
   const where =
-    open.length === 1
-      ? `workspace ${workspaceNumber(open[0].name)}`
-      : `workspaces ${open.map((s) => workspaceNumber(s.name)).join(", ")}`;
+    open.length === 0
+      ? "its workspaces"
+      : open.length === 1
+        ? `workspace ${workspaceNumber(open[0].name)}`
+        : `workspaces ${open.map((s) => workspaceNumber(s.name)).join(", ")}`;
 
   const act = (action: Power) => {
     setRebooted(false);
