@@ -1,8 +1,8 @@
 # Security policy
 
 `web-terminal` is a **credential-handling network service**: the gateway authenticates a
-user with their SSH username + password and opens a real SSH session (and tmux) on the
-target host as that user. Treat any deployment as security-sensitive.
+user with their SSH username + password, or with a passkey, and opens a real SSH session
+(and tmux) on the target host as that user. Treat any deployment as security-sensitive.
 
 ## Reporting a vulnerability
 
@@ -17,6 +17,34 @@ public disclosure.
 - The SSH **password** is used only to establish the connection and is never stored or
   logged. The session is tracked by an opaque `HttpOnly; SameSite=Strict` cookie mapping to
   the live connection (an in-memory registry).
+
+## Passkey login
+
+A user who has signed in can make a passkey on the keys page and sign in with it from then
+on. sshd checks it, as it checks any key:
+
+- The passkey's public key is a line in the user's own `~/.ssh/authorized_keys` (an OpenSSH
+  security key, `sk-ecdsa-sha2-nistp256@openssh.com`, bound to the site's host name). Removing
+  the line ends that passkey's access. The gateway cannot let anyone in that sshd would not.
+- The private key stays in the passkey (a phone, a computer, a password manager). The gateway
+  starts the SSH login, gives the browser the login request to sign, and passes the answer to
+  sshd. It never holds a key, and the page signs nothing but a login of that user with that
+  passkey.
+- The gateway keeps one small file per passkey (in `passkeys/` beside the layouts) that says
+  which user and public key a passkey id is for, so that a browser that has not used the
+  passkey before can find them. Nothing in it is secret. Whoever knows a passkey's id can read
+  that user's name and public key from the gateway.
+- Adding a key (a passkey's, or a pasted public key for plain `ssh`) is a write to the user's
+  `authorized_keys`, made over their own session. It needs the session cookie and, in
+  production mode, an allowed `Origin`. The pasted line is checked against a strict pattern
+  before it becomes part of the command.
+- A login that has started holds an unauthenticated connection to sshd until the person has
+  answered their passkey, at most a minute, and at most six at once for all users together
+  (sshd starts refusing new connections at ten by default, `MaxStartups`).
+- Passkeys need HTTPS on a host name (or `localhost`). A passkey made for one host name does
+  not work on another.
+- sshd asks for the passkey's "user present" by default. To also require its PIN or biometric
+  check on the host's side, set `PubkeyAuthOptions verify-required` in `sshd_config`.
 
 ## Hardening checklist (production)
 
@@ -34,7 +62,10 @@ See [`deploy/README.md`](deploy/README.md) for the full production setup.
 
 ## Known limitations / non-goals
 
-- **Password auth only** — no SSH keys, MFA, or keyboard-interactive.
+- **Password or passkey** — no login with an SSH key file, and no keyboard-interactive
+  (one-time codes). The first sign-in is with the password, since that is where a passkey is
+  made; a host without password login needs the passkey's line put in `authorized_keys` by
+  other means.
 - The easy `deploy/run-local.sh` path uses a **self-signed** cert for LAN access (browser
   warning) and trust-on-first-use host keys — for evaluation, not production.
 - The connection registry is **in-memory / single-instance** (no HA; a gateway restart
