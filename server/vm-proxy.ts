@@ -42,9 +42,11 @@ function tokenFor(conn: HostConnection, cfg: GatewayConfig): Promise<string | nu
   return token;
 }
 
+const READ_TIMEOUT_MS = 30_000;
+
 /**
  * One request to the host's VM API as this user. Resolves to null when the host has no VM API
- * for this login. No timeout: creating a machine takes minutes.
+ * for this login.
  */
 export async function vmRequest(
   conn: HostConnection,
@@ -52,10 +54,13 @@ export async function vmRequest(
   method: string,
   path: string,
   body?: Buffer,
+  /** Aborted when whoever asked has gone: the forward is then closed without waiting. */
+  gone?: AbortSignal,
 ): Promise<VmAnswer | null> {
   const token = await tokenFor(conn, cfg);
   if (!token) return null;
   const socket = await conn.forward(cfg.vmApiPort);
+  let timer: NodeJS.Timeout | undefined;
   try {
     return await new Promise<VmAnswer>((resolve, reject) => {
       // Headers are built from scratch: the browser's cookie must never reach the API.
@@ -81,9 +86,20 @@ export async function vmRequest(
         },
       );
       req.on("error", reject);
+      // A read is answered at once by a healthy API. Changes get no limit: creating a machine or
+      // backing one up takes minutes.
+      if (method === "GET")
+        timer = setTimeout(
+          () => req.destroy(new Error("the VM API did not answer")),
+          READ_TIMEOUT_MS,
+        );
+      gone?.addEventListener("abort", () => req.destroy(new Error("the caller left")), {
+        once: true,
+      });
       req.end(body);
     });
   } finally {
+    clearTimeout(timer);
     socket.destroy();
   }
 }
@@ -131,7 +147,10 @@ export async function handleVm(
     const body = await readBody(req, 1 << 20);
     if (body.length && !/^application\/json\b/i.test(req.headers["content-type"] ?? ""))
       return sendJson(res, 415, { error: "send JSON" });
-    const answer = await vmRequest(conn, cfg, method, path, body);
+    // A browser that has left (a closed tab, a poll nobody waits for) frees its forward at once.
+    const gone = new AbortController();
+    res.on("close", () => gone.abort());
+    const answer = await vmRequest(conn, cfg, method, path, body, gone.signal);
     if (!answer) return sendJson(res, 404, { error: "this host has no virtual machines" });
     // 401 here would read as "your login ended"; it means the gateway's token was refused.
     const status = answer.status === 401 ? 502 : answer.status;

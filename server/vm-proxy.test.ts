@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { Duplex } from "node:stream";
 
 import { handleVm } from "./vm-proxy";
 import { FakeHostConnection } from "./fake-host-connection";
 import type { GatewayConfig } from "./config";
+import type { HostConnection } from "./ssh-connection";
 
 // The proxy end to end: a real HTTP request in, through the fake host's "port forward", to the
 // fake VM API (which refuses a request that carries a cookie or lacks the bearer token).
@@ -17,8 +19,8 @@ const cfg = {
   isProduction: true,
 } as GatewayConfig;
 
-async function gateway(ctx: { after: (fn: () => void) => void }, user = "alice") {
-  const conn = await FakeHostConnection.connect(user);
+async function gateway(ctx: { after: (fn: () => void) => void }, host?: HostConnection) {
+  const conn = host ?? (await FakeHostConnection.connect("alice"));
   const server = http.createServer(
     (req, res) => void handleVm(req, res, new URL(req.url ?? "/", "http://x").pathname, conn, cfg),
   );
@@ -60,6 +62,29 @@ test("a state-changing request from another origin is refused before it reaches 
 });
 
 test("a login that cannot read the token file has no VM API: 404", async (ctx) => {
-  const call = await gateway(ctx, "novm");
+  const call = await gateway(ctx, await FakeHostConnection.connect("novm"));
   assert.equal((await call("/vm/machines")).status, 404);
+});
+
+test("a request the browser gives up on frees its forward without waiting for the API", async (ctx) => {
+  const conn = await FakeHostConnection.connect("alice");
+  // An API that accepts the connection, takes the request and never answers.
+  let taken = () => {};
+  const sent = new Promise<void>((resolve) => (taken = resolve));
+  const forward = new Duplex({
+    read() {},
+    write(_chunk, _encoding, done) {
+      taken();
+      done();
+    },
+  });
+  const closed = new Promise<void>((resolve) => forward.once("close", resolve));
+  conn.forward = () => Promise.resolve(forward);
+  const call = await gateway(ctx, conn);
+  const browser = new AbortController();
+  const asked = call("/vm/machines", { signal: browser.signal }).catch(() => "given up");
+  await sent;
+  browser.abort();
+  assert.equal(await asked, "given up");
+  await closed;
 });
