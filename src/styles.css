@@ -141,3 +141,13 @@
     padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
   }
 }
+
+/* Keyboard focus is always visible. Terminals draw their own cursor instead (xterm's hidden
+   textarea holds the focus there). */
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.xterm :focus-visible {
+  outline: none;
+}
