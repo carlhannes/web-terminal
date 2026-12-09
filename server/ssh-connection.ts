@@ -1,3 +1,5 @@
+import type { Duplex } from "node:stream";
+
 import { Client, type ClientChannel, type ConnectConfig } from "ssh2";
 
 import type { GatewayConfig } from "./config";
@@ -25,6 +27,12 @@ export interface HostConnection {
   exec(command: string): Promise<ExecResult>;
   /** Open the live pane stream (a ssh2 ClientChannel, or a fake that quacks like one). */
   openViewer(base: string, viewer: string, windowIndex: number, dims: Dims): Promise<ClientChannel>;
+  /**
+   * Open a byte stream to a TCP port on the host's own loopback (an SSH port forward). Only
+   * ever the loopback: the port is the single thing a caller chooses. Needs sshd's
+   * AllowTcpForwarding (the default).
+   */
+  forward(port: number): Promise<Duplex>;
   /** Call `cb` when the connection closes. Returns an unsubscribe function. */
   onClose(cb: () => void): () => void;
   destroy(): void;
@@ -181,6 +189,16 @@ export class UserConnection implements HostConnection {
           else resolve(stream);
         },
       );
+    });
+  }
+
+  forward(port: number): Promise<Duplex> {
+    return new Promise((resolve, reject) => {
+      if (this.closed) return reject(new Error("connection closed"));
+      this.client.forwardOut("127.0.0.1", 0, "127.0.0.1", port, (err, stream) => {
+        if (err) reject(err);
+        else resolve(stream);
+      });
     });
   }
 

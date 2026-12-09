@@ -150,3 +150,18 @@ test("list formats use a printable separator that tmux preserves (not a tab)", (
   assert.ok(!tmux.listSessions().includes("\t"));
   assert.ok(tmux.listWindows("web-alice-1").includes("#{window_id}|#{window_index}"));
 });
+
+test("a desktop in a virtual machine runs `vm ssh` in every window and carries the machine's name", () => {
+  assert.equal(
+    tmux.newSession("web-alice-2", "dev-1"),
+    "tmux new-session -d -s 'web-alice-2' 'vm ssh dev-1'" +
+      " \\; set-option -t 'web-alice-2' default-command 'vm ssh dev-1'" +
+      " \\; set-option -t 'web-alice-2' @machine 'dev-1'",
+  );
+  assert.ok(tmux.listSessions().includes("#{@machine}"));
+  const [host, guest] = parseSessions(
+    "$0|web-alice-1|1|1700000000|\n$1|web-alice-2|1|1700000001|dev-1\n",
+  );
+  assert.equal(host.machine, undefined);
+  assert.equal(guest.machine, "dev-1");
+});

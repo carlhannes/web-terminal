@@ -32,6 +32,13 @@ export interface GatewayConfig {
   sessionPrefix: string;
   isProduction: boolean;
   cookieSecure: boolean;
+  /**
+   * OPTIONAL virtual machines: the port of the host's VM API on its loopback, and the file on
+   * the host that holds the API's bearer token. A login that cannot read the file gets no VM
+   * features, so the defaults are harmless on a host without the API. See vm-proxy.ts.
+   */
+  vmApiPort: number;
+  vmApiTokenFile: string;
   /** DEV ONLY: fake the ssh2/host connection (tmux+shell) so the UI runs without a real
    * SSH host. Forced off in production regardless of env. See fake-host-connection.ts. */
   mockSsh: boolean;
@@ -70,6 +77,8 @@ export function getGatewayConfig(): GatewayConfig {
     layoutDir: process.env.LAYOUT_DIR || defaultLayoutDir(),
     sessionPrefix: process.env.SESSION_PREFIX || "web",
     isProduction,
+    vmApiPort: num(process.env.VM_API_PORT, 8686),
+    vmApiTokenFile: process.env.VM_API_TOKEN_FILE || "/home/vms/api-token",
     cookieSecure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === "true" : isProduction,
     // Never allow the fake host in production, even if MOCK_SSH leaks into the env.
     mockSsh: !isProduction && process.env.MOCK_SSH === "1",

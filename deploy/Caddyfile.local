@@ -12,14 +12,14 @@
 }
 
 :80 {
-	@gateway path /ws /ws/* /auth /auth/*
+	@gateway path /ws /ws/* /auth /auth/* /vm /vm/* /vnc/*
 	reverse_proxy @gateway webterm-gateway:8081
 	reverse_proxy webterm-app:3000
 }
 
 :443 {
 	tls /certs/webterm.crt /certs/webterm.key
-	@gateway path /ws /ws/* /auth /auth/*
+	@gateway path /ws /ws/* /auth /auth/* /vm /vm/* /vnc/*
 	reverse_proxy @gateway webterm-gateway:8081
 	reverse_proxy webterm-app:3000
 }

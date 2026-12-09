@@ -11,18 +11,16 @@ import { LayoutStore } from "./layout-store";
 import { UserConnection, classifyConnectError, type HostConnection } from "./ssh-connection";
 import { GatewayConnection } from "./gateway-connection";
 import { CLOSE_SESSION_ENDED } from "./protocol";
+import { originAllowed, readBody, sendJson } from "./http-util";
+import { handleVm, MACHINE_RE } from "./vm-proxy";
+import { bridgeVnc } from "./vnc-bridge";
 import { log } from "./log";
 
 // ----------------------------- helpers -----------------------------
 
-function originAllowed(origin: string | undefined, cfg: GatewayConfig): boolean {
-  if (cfg.allowedOrigins.length === 0) return !cfg.isProduction; // dev: allow; prod: must configure
-  return origin != null && cfg.allowedOrigins.includes(origin);
-}
-
 // DEV/MOCK ONLY: when the fake host is active, allow the dev frontend (served on another
-// port, e.g. :3000) to hit /auth cross-origin with credentials — the Vite dev proxy does
-// not forward /auth. Gated by cfg.mockSsh (false in production), so the real auth path is
+// port, e.g. :3000) to hit /auth and /vm cross-origin with credentials — the Vite dev proxy
+// does not forward them. Gated by cfg.mockSsh (false in production), so the real auth path is
 // untouched. Reflects the allowed Origin (required with credentials; `*` is rejected).
 function applyMockCors(req: http.IncomingMessage, res: http.ServerResponse, cfg: GatewayConfig) {
   if (!cfg.mockSsh) return;
@@ -30,36 +28,9 @@ function applyMockCors(req: http.IncomingMessage, res: http.ServerResponse, cfg:
   if (origin && originAllowed(origin, cfg)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "content-type");
   }
-}
-
-function sendJson(res: http.ServerResponse, status: number, body: unknown) {
-  const data = JSON.stringify(body);
-  res.writeHead(status, {
-    "content-type": "application/json",
-    "content-length": Buffer.byteLength(data),
-  });
-  res.end(data);
-}
-
-function readBody(req: http.IncomingMessage, limit = 16 * 1024): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on("data", (c: Buffer) => {
-      size += c.length;
-      if (size > limit) {
-        reject(new Error("body too large"));
-        req.destroy();
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
 }
 
 // Build an ssh2 hostVerifier from a known_hosts file (pinning). Fail closed in prod.
@@ -126,11 +97,17 @@ function main() {
     // they would kill the whole gateway — every user's session — not just this request.
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      // Dev/mock CORS preflight for cross-origin /auth (no-op unless cfg.mockSsh).
-      if (cfg.mockSsh && req.method === "OPTIONS" && url.pathname.startsWith("/auth")) {
+      const isVm = url.pathname === "/vm" || url.pathname.startsWith("/vm/");
+      // Dev/mock CORS preflight for cross-origin /auth and /vm (no-op unless cfg.mockSsh).
+      if (cfg.mockSsh && req.method === "OPTIONS" && (isVm || url.pathname.startsWith("/auth"))) {
         applyMockCors(req, res, cfg);
         res.writeHead(204);
         return void res.end();
+      }
+      if (isVm) {
+        applyMockCors(req, res, cfg); // dev/mock only; no-op otherwise
+        const sid = parseCookies(req.headers.cookie).gw_sid;
+        return void handleVm(req, res, url.pathname, sid ? registry.get(sid) : undefined, cfg);
       }
       if (req.method === "POST" && url.pathname === "/auth") return void handleAuth(req, res);
       if (req.method === "POST" && url.pathname === "/auth/logout")
@@ -151,7 +128,10 @@ function main() {
     let username = "";
     let password = "";
     try {
-      const body = JSON.parse(await readBody(req)) as { username?: unknown; password?: unknown };
+      const body = JSON.parse((await readBody(req)).toString("utf8")) as {
+        username?: unknown;
+        password?: unknown;
+      };
       username = typeof body.username === "string" ? body.username : "";
       password = typeof body.password === "string" ? body.password : "";
     } catch {
@@ -196,7 +176,10 @@ function main() {
   server.on("upgrade", (req, socket, head) => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      if (url.pathname !== "/ws") return void socket.destroy();
+      // `/ws`: the terminals. `/vnc/<machine>`: that machine's screen (optional, vnc-bridge.ts).
+      const screen = /^\/vnc\/([^/]+)$/.exec(url.pathname)?.[1];
+      if (url.pathname !== "/ws" && !(screen && MACHINE_RE.test(screen)))
+        return void socket.destroy();
       if (!originAllowed(req.headers.origin, cfg)) {
         socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
         return void socket.destroy();
@@ -214,7 +197,9 @@ function main() {
         return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
-        new GatewayConnection(ws, conn, cfg, layoutStore, () => registry.touch(sid));
+        const touch = () => registry.touch(sid);
+        if (screen) void bridgeVnc(ws, conn, cfg, screen, touch);
+        else new GatewayConnection(ws, conn, cfg, layoutStore, touch);
       });
     } catch {
       socket.destroy();

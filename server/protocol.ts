@@ -139,6 +139,17 @@ export interface SessionInfo {
   name: string;
   windows: number;
   created: number;
+  /** Set when the desktop lives in a virtual machine: every terminal in it is a login there. */
+  machine?: string;
+}
+
+/**
+ * A desktop's number: the trailing number of its session name ("web-alice-3" -> 3). Stable for
+ * the desktop's whole life, unlike its position in the list, so its label and colour stay put
+ * when another desktop is removed.
+ */
+export function desktopNumber(session: string): number {
+  return Number(/-(\d+)$/.exec(session)?.[1]) || 1;
 }
 
 export interface WindowInfo {
@@ -170,7 +181,8 @@ export const ClientMsgSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("resize"), session: z.string(), windowId: z.string(), ...Dims }),
   z.object({ type: z.literal("listSessions") }),
-  z.object({ type: z.literal("newSession") }),
+  // `machine`: open the desktop in that virtual machine instead of on the host.
+  z.object({ type: z.literal("newSession"), machine: z.string().optional() }),
   z.object({ type: z.literal("killSession"), session: z.string() }),
   z.object({
     type: z.literal("newWindow"),
@@ -191,7 +203,7 @@ export type ClientMsg = z.infer<typeof ClientMsgSchema>;
 // Server -> client messages. JSON text frames + binary OUTPUT frames (below).
 // ---------------------------------------------------------------------------
 
-export type ServerErrorScope = "tmux" | "protocol" | "limit";
+export type ServerErrorScope = "tmux" | "protocol" | "limit" | "machine";
 
 export type ServerMsg =
   | { type: "sessions"; sessions: SessionInfo[] }
@@ -209,6 +221,12 @@ export type ServerMsg =
  * status: a 401 looks exactly like a network drop (1006).
  */
 export const CLOSE_SESSION_ENDED = 4401;
+
+/**
+ * WebSocket close code of a machine's screen (`/vnc/<machine>`) that cannot be shown or went
+ * away; the close reason says why (no such machine, no screen, not running).
+ */
+export const CLOSE_NO_SCREEN = 4404;
 
 // ---------------------------------------------------------------------------
 // Binary OUTPUT frame (server -> client only): raw PTY bytes tagged with the

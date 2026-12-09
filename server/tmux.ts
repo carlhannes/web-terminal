@@ -60,6 +60,7 @@ const F_SESS = [
   "#{session_name}",
   "#{session_windows}",
   "#{session_created}",
+  "#{@machine}", // set on desktops that live in a virtual machine (see newSession)
 ].join(FIELD_SEP);
 // Sep-free fields (id/index/active) lead so they parse at fixed positions; cwd takes one
 // slot; window_name is LAST so it can be reconstructed greedily even if it contains the
@@ -79,7 +80,7 @@ const q = (s: string) => `'${s}'`;
 // directory path (slashes/spaces/quotes are all legal). Wrap in single quotes and turn each
 // embedded ' into '\'' so the value is inert no matter what it contains. Use `q` for tokens
 // that have already passed NAME_RE; reserve `sq` for free-form strings like paths.
-const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+export const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
 // tmux expands FORMATS in some arguments (e.g. `-c start-directory`), and `#(cmd)` in a format
 // RUNS cmd. A free-form value that must reach tmux literally (a path — a cloned repo can contain
@@ -90,7 +91,19 @@ export const tmux = {
   listSessions: () => `tmux list-sessions -F '${F_SESS}' 2>/dev/null || true`,
   listWindows: (session: string) =>
     `tmux list-windows -t ${q(session)} -F '${F_WIN}' 2>/dev/null || true`,
-  newSession: (session: string) => `tmux new-session -d -s ${q(session)}`,
+  /**
+   * A new desktop. With `machine` (pre-validated against MACHINE_RE) it lives in that virtual
+   * machine: its first window, and through `default-command` every later one, runs `vm ssh`
+   * instead of a shell, and the session carries the machine's name in a user option that
+   * listSessions reads back. It stays an ordinary session on the host, so ownership, naming,
+   * limits and layouts work unchanged, and the machine's login key never leaves the host.
+   */
+  newSession: (session: string, machine?: string) =>
+    `tmux new-session -d -s ${q(session)}` +
+    (machine
+      ? ` ${q(`vm ssh ${machine}`)} \\; set-option -t ${q(session)} default-command ${q(`vm ssh ${machine}`)}` +
+        ` \\; set-option -t ${q(session)} @machine ${q(machine)}`
+      : ""),
   killSession: (session: string) => `tmux kill-session -t ${q(session)}`,
   // `startDir` (a split's source-pane cwd) opens the new window there via -c. tmux-derived but
   // free-form: fmtLiteral keeps tmux from expanding it as a format, sq() from shell breakout.
@@ -160,6 +173,7 @@ export function parseSessions(out: string): SessionInfo[] {
         name: parts[1] ?? "",
         windows: Number(parts[2]) || 0,
         created: Number(parts[3]) || 0,
+        ...(parts[4] ? { machine: parts[4] } : {}),
       };
     })
     .filter((s) => s.id && s.name);

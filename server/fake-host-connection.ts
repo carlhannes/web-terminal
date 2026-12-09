@@ -12,9 +12,11 @@
  * real gateway.
  */
 import { EventEmitter } from "node:events";
+import { duplexPair, type Duplex } from "node:stream";
 import type { ClientChannel } from "ssh2";
 
 import type { Dims, ExecResult, HostConnection } from "./ssh-connection";
+import { connectFakeVmApi, FAKE_VM_TOKEN } from "./fake-vm-api";
 
 const SEP = "|"; // mirrors tmux.ts FIELD_SEP (the -F format separator the parsers split on)
 const BANNER = "This is not a real shell, for UI testing purposes only.\r\n$ ";
@@ -31,6 +33,8 @@ interface FakeSession {
   id: string;
   created: number;
   windows: FakeWindow[];
+  /** The `@machine` option of a desktop that lives in a virtual machine. */
+  machine?: string;
 }
 
 const ok = (stdout = ""): ExecResult => ({ stdout, stderr: "", code: 0 });
@@ -125,9 +129,14 @@ export class FakeHostConnection implements HostConnection {
   // configureServer live inside the REAL openViewer, which we replace, so they never reach
   // here.) Order: match each distinct verb substring.
   private run(cmd: string): ExecResult {
+    // The VM API's token file (vm-proxy.ts). The user "novm" cannot read it, to try the app
+    // as someone without VM rights.
+    if (cmd.startsWith("cat "))
+      return this.username === "novm" ? { ...ok(), code: 1 } : ok(`${FAKE_VM_TOKEN}\n`);
     if (cmd.includes("list-sessions")) {
       const lines = [...this.sessions.entries()].map(
-        ([name, s]) => `${s.id}${SEP}${name}${SEP}${s.windows.length}${SEP}${s.created}`,
+        ([name, s]) =>
+          `${s.id}${SEP}${name}${SEP}${s.windows.length}${SEP}${s.created}${SEP}${s.machine ?? ""}`,
       );
       return ok(lines.map((l) => l + "\n").join(""));
     }
@@ -150,7 +159,8 @@ export class FakeHostConnection implements HostConnection {
     }
     if (cmd.includes("new-session")) {
       const name = argAfter("-s", cmd);
-      if (name && !this.sessions.has(name)) this.createSession(name);
+      if (name && !this.sessions.has(name))
+        this.createSession(name).machine = argAfter("@machine", cmd);
       return ok();
     }
     if (cmd.includes("kill-window")) {
@@ -202,6 +212,14 @@ export class FakeHostConnection implements HostConnection {
     // The gateway uses only .on("data"|"close"), .write(), .setWindow(), .stderr?, .close() —
     // all provided. Cast across the unused ClientChannel surface (dev-only).
     return Promise.resolve(stream as unknown as ClientChannel);
+  }
+
+  /** Every forwarded port is the fake VM API, except the machines' screens (no fake VNC). */
+  forward(port: number): Promise<Duplex> {
+    if (port >= 5900 && port < 6000) return Promise.reject(new Error("connection refused"));
+    const [near, far] = duplexPair();
+    connectFakeVmApi(far);
+    return Promise.resolve(near);
   }
 
   onClose(cb: () => void): () => void {

@@ -26,6 +26,8 @@ import {
   parseWindows,
   VIEWER_PREFIX,
 } from "./tmux";
+import { heartbeat } from "./heartbeat";
+import { getMachine, MACHINE_RE } from "./vm-proxy";
 import { log } from "./log";
 
 // One authenticated WebSocket: dispatches the client's control messages against the user's
@@ -39,17 +41,13 @@ interface Pane {
   windowId: string;
 }
 
-// Heartbeat period. Browsers answer WebSocket pings automatically, so a pong means a live tab.
-const HEARTBEAT_MS = 30_000;
-
 export class GatewayConnection {
   private panes = new Map<string, Pane>();
   private polls = new Map<string, { timer: ReturnType<typeof setInterval>; last: string }>();
   private readonly user: string;
   private readonly prefix: string;
   private readonly offConnClose: () => void;
-  private readonly heartbeat: ReturnType<typeof setInterval>;
-  private alive = true;
+  private readonly stopHeartbeat: () => void;
   private closed = false;
   /** Tail of the control-message queue (see enqueue). */
   private queue: Promise<void> = Promise.resolve();
@@ -71,17 +69,7 @@ export class GatewayConnection {
       this.cleanup();
       ws.close(CLOSE_SESSION_ENDED, "session ended");
     });
-    // Each pong keeps the session's idle timer alive (idle = no open tab, not "no typing");
-    // a missed one reaps a dead connection (sleep, NAT drop) and the pane channels it holds.
-    this.heartbeat = setInterval(() => {
-      if (!this.alive) return void ws.terminate();
-      this.alive = false;
-      ws.ping();
-    }, HEARTBEAT_MS);
-    ws.on("pong", () => {
-      this.alive = true;
-      this.touch();
-    });
+    this.stopHeartbeat = heartbeat(ws, () => this.touch());
     ws.binaryType = "nodebuffer";
     ws.on("message", (data, isBinary) => this.onMessage(data, isBinary));
     ws.on("close", () => this.cleanup());
@@ -168,7 +156,7 @@ export class GatewayConnection {
         return;
       }
       case "newSession":
-        return this.newSession();
+        return this.newSession(msg.machine);
       case "killSession":
         return this.killSession(msg.session);
       case "newWindow":
@@ -245,7 +233,7 @@ export class GatewayConnection {
     const k = key(msg.session, msg.windowId);
     if (this.panes.has(k)) return;
     if (this.panes.size >= this.cfg.maxPanesPerUser)
-      return this.err("limit", "too many open panes");
+      return this.err("limit", `You have ${this.panes.size} panes open, the most allowed.`);
 
     const windows = await this.getWindows(msg.session);
     const win = windows.find((w) => w.id === msg.windowId);
@@ -334,18 +322,28 @@ export class GatewayConnection {
     await this.pushSessions();
   }
 
-  private async newSession() {
+  private async newSession(machine?: string) {
     const out = await this.conn.exec(tmux.listSessions());
     const owned = parseSessions(out.stdout).filter(
       (s) => this.owns(s.name) && !isViewerSession(s.name),
     );
-    if (owned.length >= this.cfg.maxDesktopsPerUser) return this.err("limit", "too many desktops");
+    if (owned.length >= this.cfg.maxDesktopsPerUser)
+      return this.err("limit", `You have ${owned.length} desktops, the most allowed.`);
+    if (machine !== undefined) {
+      // Ask first, so a stopped machine gives a reason instead of a desktop that dies at once.
+      if (!MACHINE_RE.test(machine)) return this.err("protocol", "bad machine name");
+      const info = await getMachine(this.conn, this.cfg, machine).catch(() => null);
+      if (!info) return this.err("machine", `There is no machine called ${machine}.`);
+      if (info.state !== "running")
+        return this.err("machine", `${machine} is ${info.state}. Start it, then try again.`);
+    }
     const name = nextSessionName(
       owned.map((s) => s.name),
       this.user,
       this.prefix,
     );
-    await this.conn.exec(tmux.newSession(name));
+    const made = await this.conn.exec(tmux.newSession(name, machine));
+    if (made.code !== 0) this.err("tmux", `Could not open the desktop: ${made.stderr.trim()}`);
     await this.pushSessions();
   }
 
@@ -385,7 +383,7 @@ export class GatewayConnection {
   private cleanup() {
     this.closed = true;
     this.offConnClose();
-    clearInterval(this.heartbeat);
+    this.stopHeartbeat();
     const panes = [...this.panes.values()];
     this.panes.clear(); // first, so each stream's close handler sees its pane is torn down
     for (const p of panes) this.dropStream(p.stream, p.viewer);

@@ -85,7 +85,8 @@ fi
 # keep the gateway's defaults. Names: see server/config.ts / .env.example.
 GATEWAY_ARGS=()
 for v in NODE_ENV ALLOWED_ORIGIN COOKIE_SECURE IDLE_TIMEOUT_MS SESSION_TTL_MS LIST_POLL_MS \
-  MAX_DESKTOPS_PER_USER MAX_PANES_PER_USER AUTH_RATE_MAX AUTH_RATE_WINDOW_MS SESSION_PREFIX; do
+  MAX_DESKTOPS_PER_USER MAX_PANES_PER_USER AUTH_RATE_MAX AUTH_RATE_WINDOW_MS SESSION_PREFIX \
+  VM_API_PORT VM_API_TOKEN_FILE; do
   if [ -n "${!v:-}" ]; then GATEWAY_ARGS+=(-e "$v=${!v}"); fi
 done
 # Host-key pinning: mount the known_hosts file read-only at a fixed path in the container.

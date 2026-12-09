@@ -71,6 +71,9 @@ class TestHost implements HostConnection {
     this.streams.push(e);
     return s as ClientChannel;
   }
+  forward(port: number) {
+    return this.inner.forward(port);
+  }
   onClose(cb: () => void) {
     return this.inner.onClose(cb);
   }
@@ -109,6 +112,8 @@ async function setup(cfg: Partial<GatewayConfig> = {}) {
     maxPanesPerUser: 8,
     maxDesktopsPerUser: 8,
     listPollMs: 60_000,
+    vmApiPort: 8686,
+    vmApiTokenFile: "/home/vms/api-token",
     ...cfg,
   } as GatewayConfig;
   new GatewayConnection(ws as unknown as WebSocket, host, config, layout, () => {});
@@ -218,4 +223,25 @@ test("the SSH connection ending closes the socket with 4401", async () => {
   const t = await setup();
   t.host.destroy(); // sign-out, idle/TTL expiry, or the host went away
   assert.equal(t.ws.closeCode, CLOSE_SESSION_ENDED);
+});
+
+test("a desktop in a virtual machine: opened when the machine runs, refused with the reason when not", async (ctx) => {
+  const t = await setup();
+  ctx.after(() => t.ws.close());
+  const sessions = () =>
+    (t.ws.json.filter((m) => m.type === "sessions").at(-1) as unknown as { sessions: object[] })
+      .sessions;
+
+  t.ws.deliver({ type: "newSession", machine: "dev" }); // the fake VM API's running machine
+  await until(() => sessions().length === 2);
+  assert.deepEqual(
+    sessions().map((s) => (s as { name: string; machine?: string }).machine),
+    [undefined, "dev"],
+  );
+
+  t.ws.deliver({ type: "newSession", machine: "trainer" }); // its stopped one
+  await until(() => t.ws.json.some((m) => m.type === "error"));
+  const error = t.ws.json.find((m) => m.type === "error") as unknown as { message: string };
+  assert.match(error.message, /trainer is stopped/);
+  assert.equal(sessions().length, 2);
 });
