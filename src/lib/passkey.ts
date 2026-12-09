@@ -149,7 +149,8 @@ export async function signInWithPasskey(): Promise<void> {
       "That passkey is not set up here. Sign in with your password and add it under keys.",
     );
   }
-  if (started.status === 429) throw new PasskeyError("Too many logins at once. Try again soon.");
+  if (started.status === 429)
+    throw new PasskeyError("Too many attempts. Wait a while, or use your password.");
   if (started.status === 502) throw new PasskeyError("Can't reach the SSH host.");
   const { username, publicKey } = started.json;
   const data = fromBase64(started.json.data ?? "");

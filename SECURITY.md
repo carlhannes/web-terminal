@@ -47,7 +47,11 @@ on. sshd checks it, as it checks any key:
   only for a passkey the gateway knows, and a new login with a passkey ends the one before it,
   so holding those six takes six known passkeys. A passkey's id is not secret, though: whoever
   has collected several can keep others from signing in with a passkey for as long as they
-  keep at it. Password login is not affected.
+  keep at it. Password login is not affected. Starting logins is limited for each passkey, as
+  wrong passwords are for each user.
+- The answer a passkey signs names the page that asked for it. Besides what sshd checks (the
+  site's name, the login itself), the gateway takes only answers asked for by an allowed
+  `Origin`, so a page on a host below the site's name cannot pass one on.
 - Passkeys need HTTPS on a host name (or `localhost`). A passkey made for one host name does
   not work on another.
 - sshd asks for the passkey's "user present" by default. To also require its PIN or biometric
@@ -64,6 +68,13 @@ on. sshd checks it, as it checks any key:
 - **Bind the gateway to `127.0.0.1`** behind the reverse proxy; never expose `:8081`
   directly.
 - Keep auth **rate-limiting** on; watch logs for brute-force attempts.
+- **sshd's own penalties** — OpenSSH 9.8 and later shuts out an address for a while after
+  failed or abandoned logins from it (`PerSourcePenalties`, on by default). To sshd every web
+  login comes from the gateway's address, so a dozen wrong passwords for made-up user names
+  (the gateway's limit counts each name apart) stop all web logins for some seconds, up to
+  minutes if kept up. To keep web login open, exempt the gateway in `sshd_config`:
+  `PerSourcePenaltyExemptList 127.0.0.1` (or the address the gateway connects from). The
+  gateway's own limit is then the only brake on guessing through it.
 
 See [`deploy/README.md`](deploy/README.md) for the full production setup.
 

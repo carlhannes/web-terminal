@@ -619,6 +619,10 @@ function main() {
     const passkey = str(body.passkey);
     const entry = passkey && (await passkeyBook.lookup(passkey));
     if (!entry) return sendJson(res, 404, { error: "this passkey is not set up here" });
+    // Each start is a connection to sshd, and sshd shuts out an address that opens many
+    // without logging in: the gateway's, so everybody. Counted for each passkey.
+    if (!rateLimiter.allow(`passkey|${passkey}`))
+      return sendJson(res, 429, { error: "too many attempts" });
     try {
       const { id, data } = await keyLogins.start(passkey, entry.username, entry.publicKey);
       sendJson(res, 200, { id, data: data.toString("base64"), ...entry });
@@ -630,10 +634,21 @@ function main() {
   async function handleKeyFinish(req: http.IncomingMessage, res: http.ServerResponse) {
     const body = await fromAllowedOrigin(req, res);
     if (!body) return;
+    // sshd checks that the answer is for this site's name, which a page on a host below it
+    // may use too. The page that asked the passkey is in the signed answer: only ours.
+    const clientDataJSON = bytes(body.clientDataJSON);
+    let asker: unknown;
+    try {
+      asker = (JSON.parse(clientDataJSON.toString("utf8")) as { origin?: unknown }).origin;
+    } catch {
+      // not JSON: no origin, refused below or by finish
+    }
+    if (!originAllowed(typeof asker === "string" ? asker : undefined, cfg))
+      return sendJson(res, 403, { error: "the passkey was asked by another site" });
     try {
       const conn = await keyLogins.finish(str(body.id), {
         authenticatorData: bytes(body.authenticatorData),
-        clientDataJSON: bytes(body.clientDataJSON),
+        clientDataJSON,
         signature: bytes(body.signature),
       });
       signedIn(res, conn, "passkey");
