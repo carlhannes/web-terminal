@@ -84,7 +84,7 @@ These guide every change. When two principles tension each other, say so and rea
 ## Commands
 
 ```sh
-npm run dev            # web app (Vite); proxies /ws and /auth to the gateway
+npm run dev            # web app (Vite) only: its proxy to the gateway is inert (see server/README.md, "Dev note")
 npm run gateway:dev    # the ssh2+tmux gateway (separate process)
 npm run lint           # eslint + prettier — must be 0 errors AND 0 warnings
 npm run format         # prettier --write
