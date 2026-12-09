@@ -33,7 +33,7 @@ interface FakeSession {
   id: string;
   created: number;
   windows: FakeWindow[];
-  /** The `@machine` option of a desktop that lives in a virtual machine. */
+  /** The `@machine` option of a workspace that lives in a virtual machine. */
   machine?: string;
 }
 
@@ -179,7 +179,7 @@ export class FakeHostConnection implements HostConnection {
   }
 
   // A real `tmux new-session` creates the session with one window — match that so the
-  // desktop has a window to attach.
+  // workspace has a window to attach.
   private createSession(name: string): FakeSession {
     const s: FakeSession = { id: `$${this.sessSeq++}`, created: Date.now(), windows: [] };
     this.sessions.set(name, s);

@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 
-import { AppPage } from "@/components/AppNav";
 import { Backups } from "@/components/machines/Backups";
 import { DeleteMachine } from "@/components/machines/DeleteMachine";
 import { NoVmApi } from "@/components/machines/NoVmApi";
@@ -14,7 +13,7 @@ import { StateLabel } from "@/components/machines/StateLabel";
 import { Notice } from "@/components/ui/Notice";
 import { formatBytes, useVm, type Machine, type Snapshot } from "@/lib/vm";
 
-export const Route = createFileRoute("/machines/$name")({
+export const Route = createFileRoute("/_shell/machines/$name")({
   head: ({ params }) => ({ meta: [{ title: `${params.name} — Machines — Web Terminal` }] }),
   component: MachinePage,
   ssr: false,
@@ -22,12 +21,8 @@ export const Route = createFileRoute("/machines/$name")({
 
 function MachinePage() {
   const { name } = Route.useParams();
-  return (
-    <AppPage>
-      {/* The key: another machine starts from nothing, not from this one's data. */}
-      <MachineView key={name} name={name} />
-    </AppPage>
-  );
+  // The key: another machine starts from nothing, not from this one's data.
+  return <MachineView key={name} name={name} />;
 }
 
 const listLink = (

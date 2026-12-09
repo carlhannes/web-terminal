@@ -158,7 +158,7 @@ export class UserConnection implements HostConnection {
     dims: Dims,
   ): Promise<ClientChannel> {
     // No "ensure session" here: the caller has just found the target window via list-windows
-    // (so the tmux server exists), and re-creating a missing session would resurrect a desktop
+    // (so the tmux server exists), and re-creating a missing session would resurrect a workspace
     // that was killed while this attach was in flight.
     // Once per connection: clipboard passthrough + mouse-binding trims.
     if (!this.serverConfigured) {

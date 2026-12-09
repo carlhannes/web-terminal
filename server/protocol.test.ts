@@ -6,7 +6,7 @@ import {
   encodeOutputFrame,
   decodeOutputFrame,
   reconcileLayout,
-  type DesktopLayout,
+  type WorkspaceLayout,
   type WindowInfo,
 } from "./protocol";
 
@@ -79,7 +79,7 @@ test("reconcileLayout: no saved layout -> one tab per window, in index order", (
 });
 
 test("reconcileLayout: collapses a split when one side's window is gone", () => {
-  const saved: DesktopLayout = {
+  const saved: WorkspaceLayout = {
     order: 0,
     tabs: [
       {
@@ -102,7 +102,7 @@ test("reconcileLayout: collapses a split when one side's window is gone", () => 
 });
 
 test("reconcileLayout: drops empty tabs and appends unknown windows", () => {
-  const saved: DesktopLayout = {
+  const saved: WorkspaceLayout = {
     order: 2,
     tabs: [{ id: "t", name: "dead", activeWindowId: "@9", tree: { kind: "leaf", windowId: "@9" } }],
   };
@@ -115,7 +115,7 @@ test("reconcileLayout: drops empty tabs and appends unknown windows", () => {
 });
 
 test("reconcileLayout: empty windows snapshot keeps the saved split tree intact", () => {
-  const saved: DesktopLayout = {
+  const saved: WorkspaceLayout = {
     order: 0,
     tabs: [
       {
@@ -137,7 +137,7 @@ test("reconcileLayout: empty windows snapshot keeps the saved split tree intact"
 });
 
 test("reconcileLayout: carries per-window zoom and prunes orphaned windows", () => {
-  const saved: DesktopLayout = {
+  const saved: WorkspaceLayout = {
     order: 0,
     tabs: [{ id: "t", name: "a", activeWindowId: "@0", tree: { kind: "leaf", windowId: "@0" } }],
     windowZooms: { "@0": 1.5, "@9": 0.5 }, // @9 no longer exists
@@ -147,7 +147,7 @@ test("reconcileLayout: carries per-window zoom and prunes orphaned windows", () 
 });
 
 test("reconcileLayout: omits windowZooms when none survive", () => {
-  const saved: DesktopLayout = {
+  const saved: WorkspaceLayout = {
     order: 0,
     tabs: [{ id: "t", name: "a", activeWindowId: "@0", tree: { kind: "leaf", windowId: "@0" } }],
     windowZooms: { "@9": 0.7 },

@@ -10,7 +10,7 @@ Per-pane zoom changes xterm's **`fontSize`** (`fontSize = 13 × zoom`) and calls
 `ZoomSelect.tsx`. This is xterm's intended zoom path: text stays crisp, mouse/selection
 hit-testing stays correct, and the grid reflows (zoom out → more rows/cols, zoom in →
 fewer), so the remote program sees the new size. Zoom persists per window via
-`windowZooms` on the saved `DesktopLayout` (`server/protocol.ts`).
+`windowZooms` on the saved `WorkspaceLayout` (`server/protocol.ts`).
 
 ## Why NOT CSS `transform: scale()`
 

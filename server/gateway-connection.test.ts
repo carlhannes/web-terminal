@@ -103,21 +103,21 @@ async function setup(cfg: Partial<GatewayConfig> = {}) {
   const host = new TestHost(await FakeHostConnection.connect("alice"));
   const ws = new FakeWs();
   const layout = {
-    getDesktop: async () => undefined,
-    setDesktop: async () => {},
-    removeDesktop: async () => {},
+    getWorkspace: async () => undefined,
+    setWorkspace: async () => {},
+    removeWorkspace: async () => {},
   } as unknown as LayoutStore;
   const config = {
     sessionPrefix: "web",
     maxPanesPerUser: 8,
-    maxDesktopsPerUser: 8,
+    maxWorkspacesPerUser: 8,
     listPollMs: 60_000,
     vmApiPort: 8686,
     vmApiTokenFile: "/home/vms/api-token",
     ...cfg,
   } as GatewayConfig;
   new GatewayConnection(ws as unknown as WebSocket, host, config, layout, () => {});
-  await until(() => ws.json.some((m) => m.type === "sessions")); // first desktop auto-created
+  await until(() => ws.json.some((m) => m.type === "sessions")); // first workspace auto-created
   const pane = { session: "web-alice-1", windowId: "@0" }; // the fake's first window
   return {
     host,
@@ -253,7 +253,7 @@ test("the SSH connection ending closes the socket with 4401", async () => {
   assert.equal(t.ws.closeCode, CLOSE_SESSION_ENDED);
 });
 
-test("a desktop in a virtual machine: opened when the machine runs, refused with the reason when not", async (ctx) => {
+test("a workspace in a virtual machine: opened when the machine runs, refused with the reason when not", async (ctx) => {
   const t = await setup();
   ctx.after(() => t.ws.close());
   const sessions = () =>

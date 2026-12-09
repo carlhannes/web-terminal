@@ -1,8 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 
-import { AppPage } from "@/components/AppNav";
 import { MachineList } from "@/components/machines/MachineList";
 import { NewMachineForm } from "@/components/machines/NewMachineForm";
 import { NoVmApi } from "@/components/machines/NoVmApi";
@@ -11,28 +10,38 @@ import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import { formatBytes, useVm, type Host, type Machine } from "@/lib/vm";
 
-export const Route = createFileRoute("/machines/")({
+export const Route = createFileRoute("/_shell/machines/")({
   head: () => ({ meta: [{ title: "Machines — Web Terminal" }] }),
+  // `?new` opens the form at once: where "New machine…" in the workspace menu leads.
+  validateSearch: (search: Record<string, unknown>): { new?: boolean } =>
+    search.new ? { new: true } : {},
   component: MachinesPage,
   ssr: false,
 });
 
 function MachinesPage() {
   const navigate = useNavigate();
+  const search = Route.useSearch();
   const list = useVm<{ machines: Machine[]; host: Host }>("/machines", 5000);
   // "closed": the form was open and is closed again, so the focus goes back to its button.
-  const [form, setForm] = useState<"never" | "open" | "closed">("never");
+  const [form, setForm] = useState<"never" | "open" | "closed">(search.new ? "open" : "never");
+  useEffect(() => {
+    if (search.new) setForm("open");
+  }, [search.new]);
+  // Creating takes a minute or two. Whoever went elsewhere meanwhile is not pulled back here.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
-  if (list.missing)
-    return (
-      <AppPage>
-        <NoVmApi />
-      </AppPage>
-    );
+  if (list.missing) return <NoVmApi />;
 
   const { data } = list;
   return (
-    <AppPage>
+    <>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight">Machines</h1>
         {form !== "open" && (
@@ -52,7 +61,9 @@ function MachinesPage() {
         <NewMachineForm
           taken={data?.machines.map((m) => m.name) ?? []}
           onCancel={() => setForm("closed")}
-          onCreated={(name) => void navigate({ to: "/machines/$name", params: { name } })}
+          onCreated={(name) =>
+            here.current && void navigate({ to: "/machines/$name", params: { name } })
+          }
         />
       )}
       {list.error && !data && (
@@ -71,6 +82,6 @@ function MachinesPage() {
           <p className="mt-4 text-sm text-muted-foreground">There are no machines yet.</p>
         ))}
       {list.error && data && <StaleNotice error={list.error} onRetry={() => void list.reload()} />}
-    </AppPage>
+    </>
   );
 }

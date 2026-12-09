@@ -3,7 +3,7 @@ import {
   type ServerMsg,
   type SessionInfo,
   type WindowInfo,
-  type DesktopLayout,
+  type WorkspaceLayout,
   type ServerErrorScope,
   CLOSE_SESSION_ENDED,
   decodeOutputFrame,
@@ -65,7 +65,7 @@ export class TerminalGatewayClient {
   private statusSubs = new Set<(s: GatewayStatus) => void>();
   private sessionsSubs = new Set<(s: SessionInfo[]) => void>();
   private windowsSubs = new Set<(session: string, windows: WindowInfo[]) => void>();
-  private layoutSubs = new Set<(session: string, layout: DesktopLayout) => void>();
+  private layoutSubs = new Set<(session: string, layout: WorkspaceLayout) => void>();
   private windowCreatedSubs = new Set<
     (session: string, windowId: string, requestId?: string) => void
   >();
@@ -161,7 +161,7 @@ export class TerminalGatewayClient {
           break;
         case "layout":
           if (msg.layout)
-            this.layoutSubs.forEach((cb) => cb(msg.session, msg.layout as DesktopLayout));
+            this.layoutSubs.forEach((cb) => cb(msg.session, msg.layout as WorkspaceLayout));
           break;
         case "windowCreated":
           this.windowCreatedSubs.forEach((cb) => cb(msg.session, msg.windowId, msg.requestId));
@@ -208,7 +208,7 @@ export class TerminalGatewayClient {
     return () => this.windowsSubs.delete(cb);
   }
 
-  onLayout(cb: (session: string, layout: DesktopLayout) => void): () => void {
+  onLayout(cb: (session: string, layout: WorkspaceLayout) => void): () => void {
     this.layoutSubs.add(cb);
     return () => this.layoutSubs.delete(cb);
   }
@@ -272,10 +272,10 @@ export class TerminalGatewayClient {
   getLayout(session: string): void {
     this.send({ type: "getLayout", session });
   }
-  saveLayout(session: string, layout: DesktopLayout): void {
+  saveLayout(session: string, layout: WorkspaceLayout): void {
     this.send({ type: "saveLayout", session, layout });
   }
-  /** A new desktop: on the host, or in the named virtual machine. */
+  /** A new workspace: on the host, or in the named virtual machine. */
   newSession(machine?: string): void {
     this.send({ type: "newSession", machine });
   }

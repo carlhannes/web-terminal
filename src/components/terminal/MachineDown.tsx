@@ -5,7 +5,7 @@ import { useAction } from "@/components/machines/useAction";
 import type { Machine } from "@/lib/vm";
 
 interface Props {
-  /** The machine's name, as the desktop carries it. */
+  /** The machine's name, as the workspace carries it. */
   name: string;
   /** What the host says about it now; undefined when it has no machine of that name. */
   machine: Machine | undefined;
@@ -18,7 +18,7 @@ const WHAT_IT_MEANS: Record<string, string> = {
 };
 
 /**
- * Shown over a desktop whose machine is not running: why its terminals do not answer, and the
+ * Shown over a workspace whose machine is not running: why its terminals do not answer, and the
  * way back. The terminals themselves stay (each offers to connect again), so nothing is lost.
  */
 export function MachineDown({ name, machine, onChanged }: Props) {
@@ -31,7 +31,7 @@ export function MachineDown({ name, machine, onChanged }: Props) {
         <span>
           {machine
             ? `${name} is ${machine.state}. ${WHAT_IT_MEANS[machine.state] ?? ""}`
-            : `The machine ${name} no longer exists. Close this desktop when you are done with it.`}
+            : `The machine ${name} no longer exists. Close this workspace when you are done with it.`}
         </span>
         {action && (
           <Button

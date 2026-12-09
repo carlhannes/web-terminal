@@ -19,7 +19,7 @@ Goals, in priority order:
 3. **Secure by default** — loopback HTTP for convenience, HTTPS elsewhere; never log/store
    passwords; sane production hardening documented.
 4. **Small and focused** — a terminal first, not a platform. Resist scope creep. There is
-   one optional extension: on a host that offers a VM API, desktops can live in virtual
+   one optional extension: on a host that offers a VM API, workspaces can live in virtual
    machines, and the app can manage those machines and show their screens
    ([docs/virtual-machines.md](docs/virtual-machines.md)). It turns itself on per user and
    the terminal must work unchanged without it; VM logic belongs in the host's API, not here.
@@ -35,10 +35,15 @@ Goals, in priority order:
 - The gateway is deliberately separate from the web app because TanStack Start can't reliably
   serve WebSocket upgrades. The browser and gateway share **one** wire/layout definition in
   `server/protocol.ts` (single source of truth for the protocol).
-- Model: **Desktop = tmux session**, **terminal = tmux window**; the web tabs/splits are a
-  best-effort presentation layer persisted per-user in a JSON sidecar.
+- Model: **workspace = tmux session**, **terminal = tmux window**; the web tabs/splits are a
+  best-effort presentation layer persisted per-user in a JSON sidecar. Workspaces were called
+  "desktops" before; that name stays where changing it would break something that exists
+  (`MAX_DESKTOPS_PER_USER`, the `desktops` key of the saved layout files).
+- One frame for every signed-in page (`src/routes/_shell.tsx`, drawn by
+  `src/components/terminal/Workspaces.tsx`): the rail of workspaces is always there, and the
+  machines' pages show in place of the terminals, which stay mounted and attached under them.
 - Optional virtual machines: the gateway passes `/vm/*` and `/vnc/*` on to the host through
-  the user's SSH connection; a desktop in a machine is a tmux session whose windows run
+  the user's SSH connection; a workspace in a machine is a tmux session whose windows run
   `vm ssh` ([docs/virtual-machines.md](docs/virtual-machines.md)).
 - Security policy & threat model: [SECURITY.md](SECURITY.md). Dev/contrib flow:
   [CONTRIBUTING.md](CONTRIBUTING.md).

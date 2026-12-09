@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-import { type DesktopLayout, type UserLayout, UserLayoutSchema } from "./protocol";
+import { type WorkspaceLayout, type UserLayout, UserLayoutSchema } from "./protocol";
 import { sanitizeUser } from "./tmux";
 import { log } from "./log";
 
@@ -42,18 +42,18 @@ export class LayoutStore {
     return layout;
   }
 
-  async getDesktop(user: string, session: string): Promise<DesktopLayout | undefined> {
+  async getWorkspace(user: string, session: string): Promise<WorkspaceLayout | undefined> {
     const layout = await this.load(user);
     return layout.desktops[session];
   }
 
-  async setDesktop(user: string, session: string, desktop: DesktopLayout): Promise<void> {
+  async setWorkspace(user: string, session: string, workspace: WorkspaceLayout): Promise<void> {
     const layout = await this.load(user);
-    layout.desktops[session] = desktop;
+    layout.desktops[session] = workspace;
     this.scheduleWrite(user);
   }
 
-  async removeDesktop(user: string, session: string): Promise<void> {
+  async removeWorkspace(user: string, session: string): Promise<void> {
     const layout = await this.load(user);
     if (layout.desktops[session]) {
       delete layout.desktops[session];

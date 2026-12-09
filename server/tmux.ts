@@ -18,17 +18,17 @@ export function sanitizeUser(user: string): string {
   );
 }
 
-/** Prefix that all of a user's desktop sessions share, e.g. "web-alice-". */
+/** Prefix that all of a user's workspace sessions share, e.g. "web-alice-". */
 export function sessionPrefix(user: string, prefix: string): string {
   return `${prefix}-${sanitizeUser(user)}-`;
 }
 
-/** A session this user is allowed to operate on (their desktops only). */
+/** A session this user is allowed to operate on (their workspaces only). */
 export function ownsSession(session: string, user: string, prefix: string): boolean {
   return isValidName(session) && session.startsWith(sessionPrefix(user, prefix));
 }
 
-/** Lowest free desktop number for this user given existing session names. */
+/** Lowest free workspace number for this user given existing session names. */
 export function nextSessionName(existing: string[], user: string, prefix: string): string {
   const p = sessionPrefix(user, prefix);
   const used = new Set<number>();
@@ -43,7 +43,7 @@ export function nextSessionName(existing: string[], user: string, prefix: string
   return `${p}${n}`;
 }
 
-/** Viewer (grouped, self-destructing) sessions are named with this prefix and hidden from desktops. */
+/** Viewer (grouped, self-destructing) sessions are named with this prefix and hidden from workspaces. */
 export const VIEWER_PREFIX = "_v-";
 
 export function isViewerSession(name: string): boolean {
@@ -60,7 +60,7 @@ const F_SESS = [
   "#{session_name}",
   "#{session_windows}",
   "#{session_created}",
-  "#{@machine}", // set on desktops that live in a virtual machine (see newSession)
+  "#{@machine}", // set on workspaces that live in a virtual machine (see newSession)
 ].join(FIELD_SEP);
 // Sep-free fields (id/index/active) lead so they parse at fixed positions; cwd takes one
 // slot; window_name is LAST so it can be reconstructed greedily even if it contains the
@@ -105,7 +105,7 @@ export const tmux = {
   listWindows: (session: string) =>
     `tmux list-windows -t ${q(session)} -F '${F_WIN}' 2>/dev/null || true`,
   /**
-   * A new desktop. With `machine` (pre-validated against MACHINE_RE) it lives in that virtual
+   * A new workspace. With `machine` (pre-validated against MACHINE_RE) it lives in that virtual
    * machine: its first window, and through `default-command` every later one, runs `vm ssh`
    * (see machineShell) instead of a shell, and the session carries the machine's name in a user option that
    * listSessions reads back. It stays an ordinary session on the host, so ownership, naming,

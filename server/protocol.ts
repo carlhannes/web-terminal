@@ -53,21 +53,22 @@ export const LayoutTabSchema = z.object({
 });
 export type LayoutTab = z.infer<typeof LayoutTabSchema>;
 
-export const DesktopLayoutSchema = z.object({
+export const WorkspaceLayoutSchema = z.object({
   order: z.number(),
   tabs: z.array(LayoutTabSchema),
   /** Per-window zoom factor (1 = 100%); windowId -> zoom. Optional/back-compat. */
   windowZooms: z.record(z.string(), z.number()).optional(),
 });
-export type DesktopLayout = z.infer<typeof DesktopLayoutSchema>;
+export type WorkspaceLayout = z.infer<typeof WorkspaceLayoutSchema>;
 
 export const UserLayoutSchema = z.object({
   version: z.literal(1),
-  desktops: z.record(z.string(), DesktopLayoutSchema),
+  // Workspaces by session name. The key is `desktops`, their earlier name, because saved files have it.
+  desktops: z.record(z.string(), WorkspaceLayoutSchema),
 });
 export type UserLayout = z.infer<typeof UserLayoutSchema>;
 
-// Best-effort reconcile of a saved desktop layout against the live tmux windows.
+// Best-effort reconcile of a saved workspace layout against the live tmux windows.
 // PURE — shared by the gateway (reconcile from disk on attach) and the client
 // (merge live window changes into the in-memory arrangement). Single source of truth.
 function pruneTree(node: LayoutNode, live: Set<string>): LayoutNode | null {
@@ -88,10 +89,10 @@ function leavesOf(node: LayoutNode, acc: string[] = []): string[] {
 }
 
 export function reconcileLayout(
-  saved: DesktopLayout | undefined,
+  saved: WorkspaceLayout | undefined,
   windows: WindowInfo[],
   order = 0,
-): DesktopLayout {
+): WorkspaceLayout {
   // A tmux session always has >=1 window, so an empty list is a transient/stale snapshot
   // (e.g. right after a gateway restart). Pruning against it would wipe a saved split tree
   // we can't reconstruct, so keep `saved` untouched instead.
@@ -139,16 +140,16 @@ export interface SessionInfo {
   name: string;
   windows: number;
   created: number;
-  /** Set when the desktop lives in a virtual machine: every terminal in it is a login there. */
+  /** Set when the workspace lives in a virtual machine: every terminal in it is a login there. */
   machine?: string;
 }
 
 /**
- * A desktop's number: the trailing number of its session name ("web-alice-3" -> 3). Stable for
- * the desktop's whole life, unlike its position in the list, so its label and colour stay put
- * when another desktop is removed.
+ * A workspace's number: the trailing number of its session name ("web-alice-3" -> 3). Stable for
+ * the workspace's whole life, unlike its position in the list, so its label and colour stay put
+ * when another workspace is removed.
  */
-export function desktopNumber(session: string): number {
+export function workspaceNumber(session: string): number {
   return Number(/-(\d+)$/.exec(session)?.[1]) || 1;
 }
 
@@ -181,7 +182,7 @@ export const ClientMsgSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("resize"), session: z.string(), windowId: z.string(), ...Dims }),
   z.object({ type: z.literal("listSessions") }),
-  // `machine`: open the desktop in that virtual machine instead of on the host.
+  // `machine`: open the workspace in that virtual machine instead of on the host.
   z.object({ type: z.literal("newSession"), machine: z.string().optional() }),
   z.object({ type: z.literal("killSession"), session: z.string() }),
   z.object({
@@ -195,7 +196,7 @@ export const ClientMsgSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("killWindow"), session: z.string(), windowId: z.string() }),
   z.object({ type: z.literal("getLayout"), session: z.string() }),
-  z.object({ type: z.literal("saveLayout"), session: z.string(), layout: DesktopLayoutSchema }),
+  z.object({ type: z.literal("saveLayout"), session: z.string(), layout: WorkspaceLayoutSchema }),
 ]);
 export type ClientMsg = z.infer<typeof ClientMsgSchema>;
 
@@ -208,7 +209,7 @@ export type ServerErrorScope = "tmux" | "protocol" | "limit" | "machine";
 export type ServerMsg =
   | { type: "sessions"; sessions: SessionInfo[] }
   | { type: "windows"; session: string; windows: WindowInfo[] }
-  | { type: "layout"; session: string; layout: DesktopLayout | null }
+  | { type: "layout"; session: string; layout: WorkspaceLayout | null }
   | { type: "windowCreated"; session: string; windowId: string; requestId?: string }
   | { type: "attached"; session: string; windowId: string }
   | { type: "paneExit"; session: string; windowId: string }

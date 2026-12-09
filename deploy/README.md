@@ -112,7 +112,7 @@ HTTPS_PORT=8443
 
 > **A reboot signs everyone out** — the gateway holds each live SSH connection in memory and
 > never stores your password, so the pre-reboot session can't be resumed. Just log in again;
-> your tmux desktops are intact, and your **web layout (splits, zoom, tab grouping) persists
+> your tmux workspaces are intact, and your **web layout (splits, zoom, tab grouping) persists
 > too** (see below). If a *fresh* login then fails, see
 > [Troubleshooting](#troubleshooting-login-fails-after-a-reboot) below.
 
@@ -171,7 +171,7 @@ with `ALLOWED_ORIGIN=https://your-domain`.
 ## Troubleshooting: login fails after a reboot
 
 A reboot does **not** keep you logged in (see the note above) — sign in again; your tmux
-desktops persist. If the **fresh** login then fails, the gateway now names the cause. Read it:
+workspaces persist. If the **fresh** login then fails, the gateway now names the cause. Read it:
 
 ```sh
 journalctl --user -u web-terminal -e     # user service (drop --user if installed as root)

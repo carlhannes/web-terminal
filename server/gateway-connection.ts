@@ -78,7 +78,7 @@ export class GatewayConnection {
     // rejection would crash the whole gateway, so report it like any other failed operation.
     void this.pushSessions().catch((e) => {
       log.warn("initial session list failed", { user: this.user, err: String(e) });
-      this.err("tmux", "Could not list your desktops on the host. Reload the page to try again.");
+      this.err("tmux", "Could not list your workspaces on the host. Reload the page to try again.");
     });
   }
 
@@ -187,7 +187,7 @@ export class GatewayConnection {
         return this.sendLayout(msg.session);
       case "saveLayout":
         if (this.owns(msg.session))
-          await this.layout.setDesktop(this.user, msg.session, msg.layout);
+          await this.layout.setWorkspace(this.user, msg.session, msg.layout);
         return;
     }
   }
@@ -203,7 +203,7 @@ export class GatewayConnection {
       (s) => this.owns(s.name) && !isViewerSession(s.name),
     );
     if (sessions.length === 0) {
-      // First login: give the user a desktop, like `ssh in -> a shell`.
+      // First login: give the user a workspace, like `ssh in -> a shell`.
       const name = nextSessionName([], this.user, this.prefix);
       await this.conn.exec(tmux.newSession(name));
       const out2 = await this.conn.exec(tmux.listSessions());
@@ -223,7 +223,7 @@ export class GatewayConnection {
   /**
    * The client named a window that is not there (any more): it ended by itself, or the page
    * holds an old list. Not an error to show. Send the lists as they are, and the page follows.
-   * An empty window list means the whole desktop is gone, which the session list says.
+   * An empty window list means the whole workspace is gone, which the session list says.
    */
   private async pushGone(session: string, windows: WindowInfo[]) {
     if (windows.length > 0) this.send({ type: "windows", session, windows });
@@ -232,7 +232,7 @@ export class GatewayConnection {
 
   private async sendLayout(session: string) {
     if (!this.owns(session)) return;
-    const saved = await this.layout.getDesktop(this.user, session);
+    const saved = await this.layout.getWorkspace(this.user, session);
     const windows = await this.getWindows(session);
     this.send({ type: "layout", session, layout: reconcileLayout(saved, windows) });
   }
@@ -281,8 +281,8 @@ export class GatewayConnection {
       // Why it ended decides what the client hears. The window is still there (`C-b d` in it,
       // its viewer was killed): paneExit, and the client attaches again. The window is gone
       // (`exit` in its shell, its machine stopped): the lists as they are now, so the tab, or
-      // the whole desktop with its last window, goes away. Queued like any control op, since
-      // pushSessions can create a desktop (when none are left).
+      // the whole workspace with its last window, goes away. Queued like any control op, since
+      // pushSessions can create a workspace (when none are left).
       this.enqueue("paneClosed", async () => {
         const now = await this.getWindows(msg.session);
         if (now.some((w) => w.id === msg.windowId)) {
@@ -325,7 +325,7 @@ export class GatewayConnection {
       }
     }
     await this.conn.exec(tmux.killSession(session));
-    await this.layout.removeDesktop(this.user, session);
+    await this.layout.removeWorkspace(this.user, session);
     this.stopPollIfIdle(session);
     await this.pushSessions();
   }
@@ -345,10 +345,10 @@ export class GatewayConnection {
     const owned = parseSessions(out.stdout).filter(
       (s) => this.owns(s.name) && !isViewerSession(s.name),
     );
-    if (owned.length >= this.cfg.maxDesktopsPerUser)
-      return this.err("limit", `You have ${owned.length} desktops, the most allowed.`);
+    if (owned.length >= this.cfg.maxWorkspacesPerUser)
+      return this.err("limit", `You have ${owned.length} workspaces, the most allowed.`);
     if (machine !== undefined) {
-      // Ask first, so a stopped machine gives a reason instead of a desktop that dies at once.
+      // Ask first, so a stopped machine gives a reason instead of a workspace that dies at once.
       if (!MACHINE_RE.test(machine)) return this.err("protocol", "bad machine name");
       const info = await getMachine(this.conn, this.cfg, machine).catch(() => null);
       if (!info) return this.err("machine", `There is no machine called ${machine}.`);
@@ -361,7 +361,7 @@ export class GatewayConnection {
       this.prefix,
     );
     const made = await this.conn.exec(tmux.newSession(name, machine));
-    if (made.code !== 0) this.err("tmux", `Could not open the desktop: ${made.stderr.trim()}.`);
+    if (made.code !== 0) this.err("tmux", `Could not open the workspace: ${made.stderr.trim()}.`);
     await this.pushSessions();
   }
 

@@ -5,7 +5,7 @@
 
 A browser-based, **persistent** SSH terminal. You log in as an ordinary SSH user; your
 terminals live in **tmux** on the host, so the same sessions are reachable from the web UI
-**and** from a plain `ssh … tmux attach`. Desktops map to tmux sessions and tabs to tmux
+**and** from a plain `ssh … tmux attach`. Workspaces map to tmux sessions and tabs to tmux
 windows; the web split layout is a best-effort presentation persisted per user.
 
 ## Pieces
@@ -19,8 +19,8 @@ windows; the web split layout is a best-effort presentation persisted per user.
 
 ## Virtual machines (optional)
 
-On a host that offers a VM API, the "new desktop" button also offers the host's running
-machines (every tab of such a desktop is a login in the machine), a **Machines** page manages
+On a host that offers a VM API, the "new workspace" button also offers the host's running
+machines (every tab of such a workspace is a login in the machine), a **Machines** page manages
 them (create, power, GPUs, snapshots, backups), and a machine's screen opens in a browser
 tab. A host without the API shows none of this. See
 **[`docs/virtual-machines.md`](docs/virtual-machines.md)**.

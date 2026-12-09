@@ -10,7 +10,7 @@ import type { TerminalGatewayClient, GatewayStatus } from "@/lib/terminal-gatewa
 
 interface Props {
   client: TerminalGatewayClient;
-  /** tmux session name (desktop). */
+  /** tmux session name (workspace). */
   session: string;
   /** tmux window id (this terminal). */
   windowId: string;

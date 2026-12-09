@@ -6,7 +6,7 @@ TanStack Start app (whose Vite/srvx stack can't reliably do WebSocket upgrades).
 
 ## Model (single source of truth = tmux)
 
-- **Desktop** = a tmux **session** named `web-<user>-<n>`.
+- **Workspace** = a tmux **session** named `web-<user>-<n>` (called a desktop before; see AGENTS.md).
 - **Terminal** = a tmux **window** (reachable from a plain `tmux attach`).
 - The web **tabs + resizable splits** are a *best-effort* presentation layer
   persisted per user in a JSON sidecar (`LAYOUT_DIR`). Windows with saved layout
@@ -67,7 +67,9 @@ Configure via env (see `.env.example`). Key vars: `SSH_HOST`/`SSH_PORT`,
 
 On a host with a VM API the gateway also serves `GET/POST/DELETE /vm/*` (a pass-through to the
 API, `vm-proxy.ts`) and `ws /vnc/<machine>` (the machine's VNC stream, `vnc-bridge.ts`), and
-`newSession` takes a `machine` (a desktop whose windows run `vm ssh <machine>`). All of it
+`newSession` takes a `machine` (a workspace whose windows run `vm ssh <machine>`, again while
+it ends as a lost connection does, status 255, so a stopped machine does not take the
+workspace with it). All of it
 rides the user's SSH connection (`HostConnection.forward`). Settings: `VM_API_PORT` (8686)
 and `VM_API_TOKEN_FILE` (`/home/vms/api-token`); the defaults are harmless on a host without
 the API. The contract and the reasoning: [`docs/virtual-machines.md`](../docs/virtual-machines.md).
@@ -140,7 +142,7 @@ one-command systemd installer, see [`deploy/README.md`](../deploy/README.md).
 
 - **Stray `_v-…` sessions in `tmux ls`.** These are viewers (hidden from the web UI). tmux
   reaps them when their pane's channel closes, but older gateway versions leaked one per open
-  pane on every sign-out or expiry. Until those are gone, a desktop closed in the web UI can
+  pane on every sign-out or expiry. Until those are gone, a workspace closed in the web UI can
   keep its windows (and processes) alive inside a leftover viewer. Remove them with this — it
   only kills viewers that no client is attached to:
   ```sh

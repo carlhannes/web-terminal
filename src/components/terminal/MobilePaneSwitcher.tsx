@@ -11,7 +11,7 @@ interface Props {
 
 // On mobile the split tree is not tiled; instead each leaf (pane) is shown full-screen
 // and selected here. Renders numbered chips 1..n in tree order. Caller only mounts this
-// when leaves.length > 1, so a desktop-made split stays reachable on a phone.
+// when leaves.length > 1, so a workspace-made split stays reachable on a phone.
 export function MobilePaneSwitcher({ leaves, activeLeaf, onSelect, onClose }: Props) {
   return (
     <div className="mobile-bottom-stack flex shrink-0 items-center gap-1 overflow-x-auto border-t border-border bg-card px-1 py-1">

@@ -9,7 +9,7 @@ import { FakeHostConnection } from "./fake-host-connection";
 test("FakeHostConnection.exec emulates tmux for the real parsers", async () => {
   const conn = await FakeHostConnection.connect("alice");
 
-  // Starts empty (the real gateway creates the first desktop).
+  // Starts empty (the real gateway creates the first workspace).
   assert.deepEqual(parseSessions((await conn.exec(tmux.listSessions())).stdout), []);
 
   // new-session creates a session WITH one window (like real tmux).
@@ -45,7 +45,7 @@ test("FakeHostConnection.exec emulates tmux for the real parsers", async () => {
   assert.equal(wins.find((w) => w.id === hashId)?.cwd, "/src/C#");
   await conn.exec(tmux.killWindow(hashId));
 
-  // kill-window removes it; kill-session drops the desktop.
+  // kill-window removes it; kill-session drops the workspace.
   await conn.exec(tmux.killWindow(newId));
   assert.equal(parseWindows((await conn.exec(tmux.listWindows("web-alice-1"))).stdout).length, 1);
   await conn.exec(tmux.killSession("web-alice-1"));

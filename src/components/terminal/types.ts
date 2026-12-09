@@ -1,5 +1,5 @@
 // Client-facing terminal types. The tmux gateway is the source of truth for which
-// sessions (desktops) and windows (terminals) exist; the split-tree layout is a
+// sessions (workspaces) and windows (terminals) exist; the split-tree layout is a
 // best-effort WEB presentation persisted in the sidecar. Shared wire/layout shapes
 // come from server/protocol.ts (single source of truth).
 
@@ -8,7 +8,7 @@ export type {
   WindowInfo,
   LayoutNode,
   LayoutTab,
-  DesktopLayout,
+  WorkspaceLayout,
 } from "../../../server/protocol";
 export { reconcileLayout } from "../../../server/protocol";
 

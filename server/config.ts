@@ -17,7 +17,7 @@ export interface GatewayConfig {
   idleTimeoutMs: number;
   sessionTtlMs: number;
   listPollMs: number;
-  maxDesktopsPerUser: number;
+  maxWorkspacesPerUser: number;
   /**
    * Max concurrently-attached panes per browser tab. Each pane is one SSH channel, and sshd's
    * MaxSessions (default 10) also counts the channel every tmux command uses — with the
@@ -70,7 +70,8 @@ export function getGatewayConfig(): GatewayConfig {
     idleTimeoutMs: num(process.env.IDLE_TIMEOUT_MS, 30 * 60_000),
     sessionTtlMs: num(process.env.SESSION_TTL_MS, 12 * 60 * 60_000),
     listPollMs: num(process.env.LIST_POLL_MS, 2000),
-    maxDesktopsPerUser: num(process.env.MAX_DESKTOPS_PER_USER, 8),
+    // The variable keeps the workspaces' earlier name ("desktops"), so existing setups go on working.
+    maxWorkspacesPerUser: num(process.env.MAX_DESKTOPS_PER_USER, 8),
     maxPanesPerUser: num(process.env.MAX_PANES_PER_USER, 8),
     authRateMax: num(process.env.AUTH_RATE_MAX, 5),
     authRateWindowMs: num(process.env.AUTH_RATE_WINDOW_MS, 15 * 60_000),
