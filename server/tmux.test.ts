@@ -130,6 +130,7 @@ test("command builders quote pre-validated tokens", () => {
   assert.match(tmux.viewerCreate("web-alice-1", "_v-abc", 2), /select-window -t '_v-abc:2'/);
   // mouse on, scoped to the viewer (per-session, not -g) so the wheel scrolls scrollback.
   assert.match(tmux.viewerCreate("web-alice-1", "_v-abc", 2), /set-option -t '_v-abc' mouse on/);
+  assert.match(tmux.viewerCreate("web-alice-1", "_v-abc", 2), /set-option -t '_v-abc' status off/);
 });
 
 test("configureServer: passthrough + clipboard forwarding, and trims plain-drag/right-click", () => {

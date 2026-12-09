@@ -125,6 +125,8 @@ export const tmux = {
     // instead of the alt-screen sending cursor-up to the shell. Isolated to this throwaway
     // viewer session, so the user's own CLI `tmux attach` to the base session is unaffected.
     `set-option -t ${q(viewer)} mouse on \\; ` +
+    // The page has its own tabs: tmux's status line would repeat them and show the viewer's name.
+    `set-option -t ${q(viewer)} status off \\; ` +
     `select-window -t ${q(`${viewer}:${windowIndex}`)}`,
 
   /**
