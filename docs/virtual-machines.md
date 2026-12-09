@@ -46,11 +46,12 @@ web-terminal does not ship the API. It expects this contract (the fake in
 | Route | Purpose |
 | --- | --- |
 | `GET /machines` | `{ machines: Machine[], host: Host }` |
-| `POST /machines` | create; body `name`, `cpus`, `memory`, `disk`, `opt`, `no_start`, `no_autostart`, `display` |
+| `POST /machines` | create; body `name`, `cpus`, `memory`, `disk`, `release`, `opt`, `no_start`, `no_autostart` (a new machine has a console; `no_display` leaves it out) |
 | `GET /machines/NAME`, `DELETE /machines/NAME` | one machine; delete it |
 | `POST /machines/NAME/{start,stop,reboot,pause,resume}` | power (`stop` takes `force`) |
 | `POST /machines/NAME/autostart`, `…/display` | body `state: "on" \| "off"` |
-| `GET /opts` | what `opt` can install: `{ key: description }` |
+| `GET /opts`, `POST /machines/NAME/opts` | the extras: `{ key: description }`; install one (`opt`) in a running machine, which answers when it is done (minutes). A machine's `opts` lists what it got (`null`: not known) |
+| `GET /releases` | the Ubuntu releases a new machine can have, the default first (optional: without it the form offers none) |
 | `GET /gpus`, `POST /machines/NAME/{gpu-attach,gpu-detach}` | GPU slices (`vram`, `count`) |
 | `GET /machines/NAME/snapshots`, `POST …/{snapshot,restore,snapshot-delete}` | snapshots |
 | `GET /machines/NAME/backups`, `POST …/{backup,backup-restore,schedule}` | backups and the schedule |

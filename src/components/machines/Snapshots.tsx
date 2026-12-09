@@ -10,6 +10,9 @@ import { LastRunReport } from "./LastRunReport";
 import { Section } from "./Section";
 import { useAction } from "./useAction";
 
+/** How many are listed before "Show all". */
+export const SHOWN = 5;
+
 const KIND: Record<string, string> = {
   manual: "manual",
   scheduled: "scheduled",
@@ -30,7 +33,9 @@ export function Snapshots({ machine: m, snapshots, onRestored }: Props) {
   const [restored, setRestored] = useState<string | null>(null);
   const { pending, error, run } = useAction();
   const stopped = m.state === "stopped";
+  const [showAll, setShowAll] = useState(false);
   const newestFirst = [...(snapshots.data ?? [])].sort((a, b) => b.taken - a.taken);
+  const shown = showAll ? newestFirst : newestFirst.slice(0, SHOWN);
 
   async function take(e: FormEvent) {
     e.preventDefault();
@@ -78,7 +83,7 @@ export function Snapshots({ machine: m, snapshots, onRestored }: Props) {
           </p>
         )}
         <ul>
-          {newestFirst.map((s) => (
+          {shown.map((s) => (
             <SnapshotRow
               key={s.id}
               name={m.name}
@@ -95,6 +100,11 @@ export function Snapshots({ machine: m, snapshots, onRestored }: Props) {
             />
           ))}
         </ul>
+        {shown.length < newestFirst.length && (
+          <Button className="mt-2" onClick={() => setShowAll(true)}>
+            Show all {newestFirst.length}
+          </Button>
+        )}
       </div>
     </Section>
   );

@@ -8,7 +8,7 @@ TanStack Start app (whose Vite/srvx stack can't reliably do WebSocket upgrades).
 
 - **Workspace** = a tmux **session** named `web-<user>-<n>` (called a desktop before; see AGENTS.md).
 - **Terminal** = a tmux **window** (reachable from a plain `tmux attach`).
-- The web **tabs + resizable splits** are a *best-effort* presentation layer
+- The web **tabs + resizable splits** are a _best-effort_ presentation layer
   persisted per user in a JSON sidecar (`LAYOUT_DIR`). Windows with saved layout
   are restored to their spot; unknown windows surface as their own tab; dead ones
   are pruned (`reconcileLayout`).
@@ -16,11 +16,11 @@ TanStack Start app (whose Vite/srvx stack can't reliably do WebSocket upgrades).
   several windows of one session side-by-side, each pane attaches a **grouped viewer
   session** (`tmux new-session -d -t <session> -s _v-…`, pinned to its window). The
   gateway kills that viewer when the pane closes, and the attach command arms
-  `destroy-unattached` *after* attaching, so tmux also reaps it when the channel dies first
+  `destroy-unattached` _after_ attaching, so tmux also reaps it when the channel dies first
   (sign-out, expiry, gateway restart, network drop). It is never set at creation — tmux
   would destroy the still-detached viewer before the attach.
   tmux control mode (`-CC`) is intentionally NOT used (kept simple). The `exec tmux
-  attach …` line is written to the login shell **space-prefixed** so it stays out of the
+attach …` line is written to the login shell **space-prefixed** so it stays out of the
   user's shell history (relies on `HISTCONTROL=ignorespace`/`ignoreboth`).
 - **Liveness & sign-out:** the gateway pings each WebSocket every 30 s. Browsers answer
   automatically, so an open tab keeps the session's idle timer alive — `IDLE_TIMEOUT_MS`
@@ -30,7 +30,7 @@ TanStack Start app (whose Vite/srvx stack can't reliably do WebSocket upgrades).
   (`CLOSE_SESSION_ENDED` in `protocol.ts`) and the client returns to `/login`. Any other
   close just reconnects, and the client re-attaches the panes it has mounted.
 - **Clipboard (OSC 52):** once per connection the gateway runs `set-option -g
-  allow-passthrough on` and `set-option -g set-clipboard on` (part of
+allow-passthrough on` and `set-option -g set-clipboard on` (part of
   `tmux.configureServer`, in `openViewer` after the session exists). `allow-passthrough`
   lets the tmux-wrapped OSC 52 that apps emit under `$TMUX` (Claude Code, neovim) reach the
   attached client; tmux then forwards it down our pty → WebSocket → xterm, where the
@@ -40,7 +40,7 @@ TanStack Start app (whose Vite/srvx stack can't reliably do WebSocket upgrades).
   `set-option -t <viewer> mouse on` (per-session, NOT `-g`) so the **wheel scrolls tmux's
   scrollback** — tmux runs on the alternate screen, so without this the wheel becomes
   cursor-up/down (cycling shell history). Scoped to the throwaway viewer, so a user's own
-  CLI `tmux attach` keeps its setting. We do **not** want tmux's mouse *selection*, though
+  CLI `tmux attach` keeps its setting. We do **not** want tmux's mouse _selection_, though
   (it auto-copies on release, and right-click pops a tmux menu), so `tmux.configureServer`
   also `unbind`s `MouseDrag1Pane` + `MouseDown3Pane` — a plain drag and right-click do
   nothing. **Native selection** is modifier+drag in xterm: **Option(⌥)+drag on macOS**
@@ -125,6 +125,7 @@ SSH_HOST=127.0.0.1 SSH_PORT=2222 npm run gateway:dev
 Then `npm run dev`, open the app, log in with `demo` / `demo`.
 
 ### What to verify
+
 1. Login → a live shell appears (type `ls`, it runs on the container).
 2. From a real terminal: `ssh -p 2222 demo@127.0.0.1 -t tmux attach -t web-demo-1`
    → the same window(s) are there. Run `tmux new-window` from SSH → it shows up

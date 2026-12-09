@@ -40,6 +40,7 @@ interface Machine {
   display: { port: number | null } | null;
   schedule?: Record<string, unknown>;
   last?: Record<string, unknown>;
+  opts?: string[] | null;
   snapshots: Snapshot[];
   backups: BackupPoint[];
 }
@@ -72,6 +73,7 @@ function machine(name: string, over: Partial<Machine> = {}): Machine {
     display: null,
     schedule: { ...SCHEDULE },
     last: {},
+    opts: [],
     snapshots: [],
     backups: [],
     ...over,
@@ -95,6 +97,7 @@ const machines = new Map<string, Machine>(
       // Another tool made it: no restore points (as on a real host).
       schedule: undefined,
       last: undefined,
+      opts: undefined,
     }),
   ].map((m) => [m.name, m]),
 );
@@ -171,7 +174,10 @@ const ROUTES: Route[] = [
       await wait(3000); // the real thing takes a minute or two
       const m = machine(name, {
         cpus: Number(body.cpus) || 4,
-        display: body.display ? { port: 5901 } : null,
+        display: body.no_display ? null : { port: 5901 },
+        opts: String(body.opt ?? "")
+          .split(",")
+          .filter(Boolean),
         autostart: !body.no_autostart,
       });
       if (body.no_start) setState(m, "stopped");
@@ -218,7 +224,26 @@ const ROUTES: Route[] = [
       return shown(find(n));
     },
   ],
-  ["GET", /^\/opts$/, () => ({ docker: "Docker Engine with compose and buildx" })],
+  [
+    "GET",
+    /^\/opts$/,
+    () => ({
+      docker: "Docker with compose and buildx, usable without sudo",
+      desktop: "A graphical desktop (XFCE) on the machine's console, already logged in",
+    }),
+  ],
+  ["GET", /^\/releases$/, () => ["26.04", "24.04"]],
+  [
+    "POST",
+    /^\/machines\/([^/]+)\/opts$/,
+    async (n, body) => {
+      const m = ours(n);
+      if (m.state !== "running") throw new Fail(409, `${n} has no address (stopped)`);
+      await wait(2000); // the real thing takes minutes
+      m.opts = [...new Set([...(m.opts ?? []), String(body.opt)])].sort();
+      return shown(m);
+    },
+  ],
   [
     "GET",
     /^\/gpus$/,

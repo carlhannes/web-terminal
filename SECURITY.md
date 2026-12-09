@@ -37,7 +37,9 @@ Only on a host that offers a VM API ([docs/virtual-machines.md](docs/virtual-mac
   target is the host's loopback and a port the API reports, and machine names are validated
   before they reach a tmux command.
 - A machine's screen is a VNC server on the host's loopback, typically without a password:
-  anyone with a shell on the host can reach it, with or without web-terminal.
+  anyone with a shell on the host can reach it, with or without web-terminal. If the machine's
+  console logs its user in by itself (so that the console is usable when the user has no
+  password), that is a logged-in shell in the machine for anyone with a shell on the host.
 - The token goes to whatever listens on the API's port on the host's loopback. The port is an
   unprivileged one, so while the API is down another account on the host could listen there
   and receive it. Keep the API running (start it at boot, restart it on failure), or do not

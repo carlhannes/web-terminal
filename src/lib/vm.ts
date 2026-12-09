@@ -39,6 +39,8 @@ export interface Machine {
   display: { port: number | null } | null;
   schedule?: Schedule;
   last?: { snapshot?: LastRun; backup?: LastRun };
+  /** The extras it got. null: not known (made before the host kept the list). */
+  opts?: string[] | null;
 }
 
 export interface Host {

@@ -30,6 +30,8 @@ export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
   const heading = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const extras = useVm<Record<string, string>>("/opts");
+  // The host's Ubuntu releases, its default first. A host without the list gets its default.
+  const releases = useVm<string[]>("/releases");
   // The host's own defaults.
   const [form, setForm] = useState({
     name: "",
@@ -37,7 +39,7 @@ export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
     memory: "16",
     disk: "120",
     extras: [] as string[],
-    display: false,
+    release: "",
     autostart: true,
   });
   const [nameError, setNameError] = useState<string | null>(null);
@@ -60,7 +62,7 @@ export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
         memory: `${form.memory}G`,
         disk: `${form.disk}G`,
         ...(form.extras.length ? { opt: form.extras.join(",") } : {}),
-        ...(form.display ? { display: true } : {}),
+        ...(form.release ? { release: form.release } : {}),
         ...(form.autostart ? {} : { no_autostart: true }),
       }),
     );
@@ -117,10 +119,26 @@ export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
               onChange={(v) => set("disk", v)}
             />
           </div>
+          {releases.data && releases.data.length > 1 && (
+            <Field label="Ubuntu" className="max-w-40">
+              <select
+                value={form.release || releases.data[0]}
+                onChange={(e) => set("release", e.target.value)}
+                className={inputClass}
+              >
+                {releases.data.map((r, i) => (
+                  <option key={r} value={r}>
+                    {r}
+                    {i === 0 ? " (newest)" : ""}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           {extras.data && Object.keys(extras.data).length > 0 && (
             <fieldset>
               <legend className="mb-1 text-xs font-medium text-muted-foreground">
-                Installed from the start
+                Extras, installed in the first minutes (also later, on the machine's page)
               </legend>
               {Object.entries(extras.data).map(([key, description]) => (
                 <Check
@@ -141,12 +159,6 @@ export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
             </p>
           )}
           <div>
-            <Check
-              label="Give it a screen"
-              hint="To see and use its desktop from the browser."
-              checked={form.display}
-              onChange={(on) => set("display", on)}
-            />
             <Check
               label="Start it when the host starts"
               checked={form.autostart}

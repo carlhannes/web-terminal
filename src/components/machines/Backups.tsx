@@ -7,6 +7,7 @@ import { formatBytes, formatTime, useVm, vmCall, type BackupPoint, type Machine 
 import { ConfirmAction } from "./ConfirmAction";
 import { LastRunReport } from "./LastRunReport";
 import { Section } from "./Section";
+import { SHOWN } from "./Snapshots";
 import { useAction } from "./useAction";
 
 /** The points of each chain together, newest first (the chains too). */
@@ -29,13 +30,17 @@ export function Backups({ machine: m, onChanged }: Props) {
   const [restored, setRestored] = useState<string | null>(null);
   const { pending, error, run } = useAction();
   const stopped = m.state === "stopped";
-  const chains = byChain(backups.data ?? []);
+  const [showAll, setShowAll] = useState(false);
+  const all = byChain(backups.data ?? []);
+  const total = all.flat().length;
+  // The newest points, still grouped by their chain.
+  const chains = showAll ? all : byChain(all.flat().slice(0, SHOWN));
 
   return (
     <Section title="Backups">
       <p className="max-w-prose text-muted-foreground">
-        Backups are copies on a separate disk, made at night by the schedule below. Each group is a
-        full copy and the later copies of what changed since.
+        Backups are copies on a separate disk, so they survive a failure of the machine's disks.
+        Each group is a full copy and the later copies of what changed since.
       </p>
       <LastRunReport what="backup" run={m.last?.backup} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -67,7 +72,7 @@ export function Backups({ machine: m, onChanged }: Props) {
       {backups.data && chains.length === 0 && (
         <p className="text-muted-foreground">No backups yet.</p>
       )}
-      {chains.length > 0 && !stopped && (
+      {total > 0 && !stopped && (
         <p id={blocked} className="text-muted-foreground">
           Stop the machine to restore a backup.
         </p>
@@ -90,6 +95,11 @@ export function Backups({ machine: m, onChanged }: Props) {
           ))}
         </ul>
       ))}
+      {!showAll && total > SHOWN && (
+        <Button className="self-start" onClick={() => setShowAll(true)}>
+          Show all {total}
+        </Button>
+      )}
     </Section>
   );
 }

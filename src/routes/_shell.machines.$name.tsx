@@ -12,7 +12,14 @@ import { Snapshots } from "@/components/machines/Snapshots";
 import { StaleNotice } from "@/components/machines/StaleNotice";
 import { StateLabel } from "@/components/machines/StateLabel";
 import { Notice } from "@/components/ui/Notice";
-import { formatBytes, useVm, type Machine, type Snapshot } from "@/lib/vm";
+import {
+  formatBytes,
+  formatTime,
+  useVm,
+  type LastRun,
+  type Machine,
+  type Snapshot,
+} from "@/lib/vm";
 
 export const Route = createFileRoute("/_shell/machines/$name")({
   head: ({ params }) => ({ meta: [{ title: `${params.name} — Machines — Web Terminal` }] }),
@@ -73,13 +80,24 @@ function MachineView({ name }: { name: string }) {
       </div>
       <PowerControls machine={m} onChanged={machine.reload} />
       <WorkRow machine={m} />
+      {/* How it is now. What can be changed is further down. */}
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+        <Fact label="Address">{m.ip ?? "none"}</Fact>
         <Fact label="CPUs">{m.cpus}</Fact>
         <Fact label="Memory">{formatBytes(m.memory)}</Fact>
         <Fact label="Disk">
           {formatBytes(m.used)} used of {formatBytes(m.disk)}
         </Fact>
-        <Fact label="Address">{m.ip ?? "none"}</Fact>
+        <Fact label="GPUs">{m.gpus.length || "none"}</Fact>
+        <Fact label="Console">{m.display ? "yes" : "none"}</Fact>
+        {m.ours && (
+          <Fact label="Extras">
+            {m.opts == null ? "not recorded" : m.opts.join(", ") || "none"}
+          </Fact>
+        )}
+        <Fact label="Starts with the host">{m.autostart ? "yes" : "no"}</Fact>
+        {m.ours && <Fact label="Last scheduled snapshot">{lastRun(m.last?.snapshot)}</Fact>}
+        {m.ours && <Fact label="Last scheduled backup">{lastRun(m.last?.backup)}</Fact>}
       </dl>
       {m.ours ? (
         <OwnSections machine={m} reload={machine.reload} />
@@ -91,6 +109,16 @@ function MachineView({ name }: { name: string }) {
       )}
       {machine.error && <StaleNotice error={machine.error} onRetry={() => void machine.reload()} />}
     </>
+  );
+}
+
+/** A scheduled run in a few words: when, and whether it failed. */
+function lastRun(run?: LastRun) {
+  if (!run) return "none yet";
+  return run.ok ? (
+    formatTime(run.at)
+  ) : (
+    <span className="text-destructive">failed {formatTime(run.at)}</span>
   );
 }
 

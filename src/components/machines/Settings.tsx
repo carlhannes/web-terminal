@@ -15,8 +15,13 @@ interface Props {
   onChanged: () => Promise<void>;
 }
 
-/** What is seldom changed: start with the host, the screen, the GPUs. */
+/**
+ * What is seldom changed, in two groups: what can change any time, and what only while the
+ * machine is stopped (a virtual machine's hardware is fixed while it runs).
+ */
 export function Settings({ machine: m, onChanged }: Props) {
+  const anyTime = useId();
+  const whileStopped = useId();
   const stopped = m.state === "stopped";
   const toggle = (what: "autostart" | "display") => async (on: boolean) => {
     await vmCall("POST", `/machines/${m.name}/${what}`, { state: on ? "on" : "off" });
@@ -24,21 +29,98 @@ export function Settings({ machine: m, onChanged }: Props) {
   };
   return (
     <Section title="Settings">
-      <div>
+      <div role="group" aria-labelledby={anyTime} className="flex flex-col gap-3">
+        <h3 id={anyTime} className="font-medium">
+          Any time
+        </h3>
         <SavedCheck
           label="Starts when the host starts"
           checked={m.autostart}
           save={toggle("autostart")}
         />
+        <Extras machine={m} onChanged={onChanged} />
+      </div>
+      <div
+        role="group"
+        aria-labelledby={whileStopped}
+        className="flex flex-col gap-3 border-t border-border pt-4"
+      >
+        <h3 id={whileStopped} className="font-medium">
+          Only while it is stopped
+        </h3>
+        {!stopped && (
+          <p className="text-muted-foreground">
+            {m.name} is {m.state}. Stop it with the buttons at the top to change these.
+          </p>
+        )}
         <SavedCheck
-          label="Has a screen"
+          label="Has a console (a screen to see it on)"
           checked={m.display !== null}
-          blocked={stopped ? undefined : "Stop the machine to change this."}
+          blocked={stopped ? undefined : "Needs it stopped."}
           save={toggle("display")}
         />
+        <GpuSettings machine={m} onChanged={onChanged} />
       </div>
-      <GpuSettings machine={m} onChanged={onChanged} />
     </Section>
+  );
+}
+
+/** The host's extras: which the machine has, and installing one in it now. */
+function Extras({ machine: m, onChanged }: Props) {
+  const heading = useId();
+  const all = useVm<Record<string, string>>("/opts");
+  const { pending, error, run } = useAction();
+  if (!all.data || Object.keys(all.data).length === 0) return null;
+  const running = m.state === "running";
+  // null or missing: the machine is older than the host's list of what it got.
+  const known = m.opts ?? null;
+  return (
+    <div role="group" aria-labelledby={heading} className="flex flex-col gap-2">
+      <h4 id={heading}>Extras</h4>
+      {known === null && (
+        <p className="text-muted-foreground">
+          Which extras {m.name} got when it was made is not recorded.
+        </p>
+      )}
+      <ul className="max-w-xl rounded-md border border-border px-3">
+        {Object.entries(all.data).map(([key, text]) => (
+          <li
+            key={key}
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border py-2.5 first:border-t-0"
+          >
+            <p className="min-w-0 flex-1 basis-56">
+              <span className="font-medium">{key}</span>
+              <span className="block text-muted-foreground">{text}</span>
+            </p>
+            {known?.includes(key) ? (
+              <span className="text-muted-foreground">Installed</span>
+            ) : (
+              <Button
+                busy={pending === key}
+                disabled={pending !== null || !running}
+                aria-label={`Install ${key} in ${m.name}`}
+                onClick={() =>
+                  void run(key, async () => {
+                    await vmCall("POST", `/machines/${m.name}/opts`, { opt: key });
+                    await onChanged();
+                  })
+                }
+              >
+                {pending === key ? "Installing…" : "Install"}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p role="status" className="text-muted-foreground">
+        {pending
+          ? `Installing ${pending} in ${m.name}. This takes some minutes.`
+          : running
+            ? ""
+            : `Start ${m.name} to install extras.`}
+      </p>
+      {error && <Notice>{error}</Notice>}
+    </div>
   );
 }
 
@@ -114,11 +196,9 @@ function GpuSettings({ machine: m, onChanged }: Props) {
       tabIndex={-1}
       role="group"
       aria-labelledby={heading}
-      className="flex flex-col gap-3 border-t border-border pt-4"
+      className="flex flex-col gap-3"
     >
-      <h3 id={heading} className="font-medium">
-        GPUs
-      </h3>
+      <h4 id={heading}>GPUs</h4>
       <p>
         {m.gpus.length === 0
           ? "This machine has no GPU."
@@ -133,8 +213,8 @@ function GpuSettings({ machine: m, onChanged }: Props) {
         .
       </p>
       {!stopped && (
-        <p id={blocked} className="text-muted-foreground">
-          Stop the machine to change its GPUs.
+        <p id={blocked} className="sr-only">
+          Needs it stopped.
         </p>
       )}
       <form onSubmit={add} className="flex flex-wrap items-end gap-3">
