@@ -12,6 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as MachinesIndexRouteImport } from './routes/machines.index'
+import { Route as MachinesNameRouteImport } from './routes/machines.$name'
+import { Route as MachinesNameScreenRouteImport } from './routes/machines.$name_.screen'
 
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
@@ -28,35 +31,81 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MachinesIndexRoute = MachinesIndexRouteImport.update({
+  id: '/machines/',
+  path: '/machines/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MachinesNameRoute = MachinesNameRouteImport.update({
+  id: '/machines/$name',
+  path: '/machines/$name',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MachinesNameScreenRoute = MachinesNameScreenRouteImport.update({
+  id: '/machines/$name_/screen',
+  path: '/machines/$name/screen',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/login': typeof LoginRoute
+  '/machines/$name': typeof MachinesNameRoute
+  '/machines/': typeof MachinesIndexRoute
+  '/machines/$name/screen': typeof MachinesNameScreenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/login': typeof LoginRoute
+  '/machines/$name': typeof MachinesNameRoute
+  '/machines': typeof MachinesIndexRoute
+  '/machines/$name/screen': typeof MachinesNameScreenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/login': typeof LoginRoute
+  '/machines/$name': typeof MachinesNameRoute
+  '/machines/': typeof MachinesIndexRoute
+  '/machines/$name_/screen': typeof MachinesNameScreenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/app' | '/login'
+  fullPaths:
+    | '/'
+    | '/app'
+    | '/login'
+    | '/machines/$name'
+    | '/machines/'
+    | '/machines/$name/screen'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/app' | '/login'
-  id: '__root__' | '/' | '/app' | '/login'
+  to:
+    | '/'
+    | '/app'
+    | '/login'
+    | '/machines/$name'
+    | '/machines'
+    | '/machines/$name/screen'
+  id:
+    | '__root__'
+    | '/'
+    | '/app'
+    | '/login'
+    | '/machines/$name'
+    | '/machines/'
+    | '/machines/$name_/screen'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRoute
   LoginRoute: typeof LoginRoute
+  MachinesNameRoute: typeof MachinesNameRoute
+  MachinesIndexRoute: typeof MachinesIndexRoute
+  MachinesNameScreenRoute: typeof MachinesNameScreenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -82,6 +131,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/machines/': {
+      id: '/machines/'
+      path: '/machines'
+      fullPath: '/machines/'
+      preLoaderRoute: typeof MachinesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/machines/$name': {
+      id: '/machines/$name'
+      path: '/machines/$name'
+      fullPath: '/machines/$name'
+      preLoaderRoute: typeof MachinesNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/machines/$name_/screen': {
+      id: '/machines/$name_/screen'
+      path: '/machines/$name/screen'
+      fullPath: '/machines/$name/screen'
+      preLoaderRoute: typeof MachinesNameScreenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -89,6 +159,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRoute,
   LoginRoute: LoginRoute,
+  MachinesNameRoute: MachinesNameRoute,
+  MachinesIndexRoute: MachinesIndexRoute,
+  MachinesNameScreenRoute: MachinesNameScreenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
