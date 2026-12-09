@@ -40,6 +40,10 @@ Only on a host that offers a VM API ([docs/virtual-machines.md](docs/virtual-mac
   anyone with a shell on the host can reach it, with or without web-terminal. If the machine's
   console logs its user in by itself (so that the console is usable when the user has no
   password), that is a logged-in shell in the machine for anyone with a shell on the host.
+- A machine's screens are VNC servers on the machine's own loopback, reached with the host's
+  `vm vnc <machine> <n>`, which the gateway runs over the user's SSH connection. Only a validated
+  machine name and a number from 1 to 9 go into that command (`vncTarget`). Whoever can log in to
+  the machine can see and use its screens.
 - The token goes to whatever listens on the API's port on the host's loopback. The port is an
   unprivileged one, so while the API is down another account on the host could listen there
   and receive it. Keep the API running (start it at boot, restart it on failure), or do not

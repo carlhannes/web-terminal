@@ -22,7 +22,8 @@ windows; the web split layout is a best-effort presentation persisted per user.
 On a host that offers a VM API, the "new workspace" button also offers the host's running
 machines (every tab of such a workspace is a login in the machine), a **Machines** page manages
 them (create, power, GPUs, snapshots, backups), and a machine's console (its screen) opens
-as a tab beside its terminals. A host without the API shows none of this. See
+as a tab beside its terminals, like its graphical screens (desktops of their own in the machine,
+which programs there, such as agents, can make for themselves). A host without the API shows none of this. See
 **[`docs/virtual-machines.md`](docs/virtual-machines.md)**.
 
 ## Quick start (local eval, all in Podman/Docker)

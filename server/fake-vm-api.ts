@@ -234,7 +234,8 @@ const ROUTES: Route[] = [
     /^\/opts$/,
     () => ({
       docker: "Docker with compose and buildx, usable without sudo",
-      desktop: "A graphical desktop (XFCE) on the machine's console, already logged in",
+      screens:
+        "Graphical screens for people and agents: `desk new` makes one, each a desktop of its own",
     }),
   ],
   ["GET", /^\/releases$/, () => ["26.04", "24.04"]],
