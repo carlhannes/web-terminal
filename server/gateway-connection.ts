@@ -78,7 +78,7 @@ export class GatewayConnection {
     // rejection would crash the whole gateway, so report it like any other failed operation.
     void this.pushSessions().catch((e) => {
       log.warn("initial session list failed", { user: this.user, err: String(e) });
-      this.err("tmux", "operation failed");
+      this.err("tmux", "Could not list your desktops on the host. Reload the page to try again.");
     });
   }
 
@@ -122,7 +122,7 @@ export class GatewayConnection {
       .then(() => (this.closed ? undefined : job()))
       .catch((e) => {
         log.warn("dispatch failed", { type: what, err: String(e) });
-        this.err("tmux", "operation failed");
+        this.err("tmux", "The host did not answer that. Try again.");
       });
   }
 
@@ -220,6 +220,16 @@ export class GatewayConnection {
     this.send({ type: "windows", session, windows });
   }
 
+  /**
+   * The client named a window that is not there (any more): it ended by itself, or the page
+   * holds an old list. Not an error to show. Send the lists as they are, and the page follows.
+   * An empty window list means the whole desktop is gone, which the session list says.
+   */
+  private async pushGone(session: string, windows: WindowInfo[]) {
+    if (windows.length > 0) this.send({ type: "windows", session, windows });
+    await this.pushSessions();
+  }
+
   private async sendLayout(session: string) {
     if (!this.owns(session)) return;
     const saved = await this.layout.getDesktop(this.user, session);
@@ -237,7 +247,7 @@ export class GatewayConnection {
 
     const windows = await this.getWindows(msg.session);
     const win = windows.find((w) => w.id === msg.windowId);
-    if (!win) return this.err("tmux", "window not found");
+    if (!win) return this.pushGone(msg.session, windows);
     if (this.closed) return; // the socket closed meanwhile
 
     const viewer = VIEWER_PREFIX + crypto.randomBytes(6).toString("hex");
@@ -249,7 +259,7 @@ export class GatewayConnection {
       });
     } catch (e) {
       this.killViewer(viewer); // the viewer may exist even though its channel didn't open
-      return this.err("tmux", `attach failed: ${String(e)}`);
+      return this.err("tmux", `Could not open the terminal: ${String(e)}. Try again.`);
     }
     if (this.closed) return this.dropStream(stream, viewer); // cleanup already ran: don't leak
 
@@ -267,12 +277,20 @@ export class GatewayConnection {
       if (!current()) return; // detach/kill/cleanup already tore it down
       this.panes.delete(k);
       this.killViewer(viewer); // tmux reaps an attached viewer itself; this covers the rest
-      this.send({ type: "paneExit", session: msg.session, windowId: msg.windowId });
       this.stopPollIfIdle(msg.session);
-      // E.g. `exit` in a desktop's last window ends the whole session: refresh the desktop
-      // list so it disappears instead of lingering as a dead pane. Queued like any control op,
-      // since pushSessions can create a desktop (when none are left).
-      this.enqueue("listSessions", () => this.pushSessions());
+      // Why it ended decides what the client hears. The window is still there (`C-b d` in it,
+      // its viewer was killed): paneExit, and the client attaches again. The window is gone
+      // (`exit` in its shell, its machine stopped): the lists as they are now, so the tab, or
+      // the whole desktop with its last window, goes away. Queued like any control op, since
+      // pushSessions can create a desktop (when none are left).
+      this.enqueue("paneClosed", async () => {
+        const now = await this.getWindows(msg.session);
+        if (now.some((w) => w.id === msg.windowId)) {
+          this.send({ type: "paneExit", session: msg.session, windowId: msg.windowId });
+          return this.pushSessions();
+        }
+        await this.pushGone(msg.session, now);
+      });
     });
     this.send({ type: "attached", session: msg.session, windowId: msg.windowId });
     this.startPoll(msg.session);
@@ -315,7 +333,7 @@ export class GatewayConnection {
   private async killWindow(session: string, windowId: string) {
     if (!this.owns(session)) return this.err("protocol", "not your session");
     const windows = await this.getWindows(session);
-    if (!windows.some((w) => w.id === windowId)) return this.err("tmux", "unknown window");
+    if (!windows.some((w) => w.id === windowId)) return this.pushGone(session, windows);
     this.detachPane(session, windowId);
     await this.conn.exec(tmux.killWindow(windowId));
     await this.pushWindows(session);
@@ -343,7 +361,7 @@ export class GatewayConnection {
       this.prefix,
     );
     const made = await this.conn.exec(tmux.newSession(name, machine));
-    if (made.code !== 0) this.err("tmux", `Could not open the desktop: ${made.stderr.trim()}`);
+    if (made.code !== 0) this.err("tmux", `Could not open the desktop: ${made.stderr.trim()}.`);
     await this.pushSessions();
   }
 

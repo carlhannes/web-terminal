@@ -87,6 +87,19 @@ export const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 // a dir named "#(…)") gets every '#' doubled, tmux's escape for a literal '#'. Wrap in sq() too.
 const fmtLiteral = (s: string) => s.replace(/#/g, "##");
 
+/**
+ * What a terminal in a virtual machine runs: `vm ssh`, again for as long as it ends as ssh does
+ * when it has no connection (status 255: the machine is stopped, still starting, or was cut
+ * off). Then the terminal stays, with what was on it and one line that says how to go on,
+ * instead of vanishing with the reason. Any other end (`exit`, Ctrl-D) closes it as usual.
+ * `machine` is pre-validated (MACHINE_RE). Run through `sh`, whatever the user's login shell is;
+ * the escaped `$?` and the quotes inside are for that login shell, which tmux runs this with.
+ */
+const machineShell = (machine: string) =>
+  `exec sh -c "while :; do vm ssh ${machine}; [ \\$? -eq 255 ] || break; ` +
+  `printf '\\n[Not connected to ${machine}. Enter: try again. Ctrl-D: close.] '; ` +
+  `read -r _ || break; done"`;
+
 export const tmux = {
   listSessions: () => `tmux list-sessions -F '${F_SESS}' 2>/dev/null || true`,
   listWindows: (session: string) =>
@@ -94,14 +107,14 @@ export const tmux = {
   /**
    * A new desktop. With `machine` (pre-validated against MACHINE_RE) it lives in that virtual
    * machine: its first window, and through `default-command` every later one, runs `vm ssh`
-   * instead of a shell, and the session carries the machine's name in a user option that
+   * (see machineShell) instead of a shell, and the session carries the machine's name in a user option that
    * listSessions reads back. It stays an ordinary session on the host, so ownership, naming,
    * limits and layouts work unchanged, and the machine's login key never leaves the host.
    */
   newSession: (session: string, machine?: string) =>
     `tmux new-session -d -s ${q(session)}` +
     (machine
-      ? ` ${q(`vm ssh ${machine}`)} \\; set-option -t ${q(session)} default-command ${q(`vm ssh ${machine}`)}` +
+      ? ` ${sq(machineShell(machine))} \\; set-option -t ${q(session)} default-command ${sq(machineShell(machine))}` +
         ` \\; set-option -t ${q(session)} @machine ${q(machine)}`
       : ""),
   killSession: (session: string) => `tmux kill-session -t ${q(session)}`,

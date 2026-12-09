@@ -219,6 +219,34 @@ test("a failed channel open still kills the viewer it created", async (ctx) => {
   assert.equal(t.host.killed.length, 1);
 });
 
+test("a terminal that is gone gives the lists as they are, not an error", async (ctx) => {
+  const t = await setup();
+  ctx.after(() => t.ws.close());
+  const count = (type: string) => t.ws.json.filter((m) => m.type === type).length;
+
+  // Its viewer ended but the window is there (`C-b d`): the client is told to attach again.
+  t.attach();
+  await until(() => t.host.live().length === 1);
+  t.host.live()[0].emit("close");
+  await until(() => count("paneExit") === 1);
+
+  // Its shell was left, so the window is gone: the page gets the lists and drops the tab.
+  t.attach();
+  await until(() => t.host.live().length === 1);
+  await t.host.exec("tmux kill-window -t '@0'");
+  const lists = count("sessions");
+  t.host.live()[0].emit("close");
+  await until(() => count("sessions") > lists);
+  assert.equal(count("paneExit"), 1);
+
+  // A page that still shows it asks to attach or close it: the lists again, no error.
+  t.attach();
+  t.ws.deliver({ type: "killWindow", session: "web-alice-1", windowId: "@0" });
+  await until(() => count("sessions") > lists + 2);
+  assert.equal(count("error"), 0);
+  assert.equal(t.host.live().length, 0);
+});
+
 test("the SSH connection ending closes the socket with 4401", async () => {
   const t = await setup();
   t.host.destroy(); // sign-out, idle/TTL expiry, or the host went away

@@ -153,10 +153,15 @@ test("list formats use a printable separator that tmux preserves (not a tab)", (
 });
 
 test("a desktop in a virtual machine runs `vm ssh` in every window and carries the machine's name", () => {
+  // `vm ssh`, again while it ends as a lost connection does (255); the quotes survive the shell.
+  const login =
+    `'exec sh -c "while :; do vm ssh dev-1; [ \\$? -eq 255 ] || break; ` +
+    `printf '\\''\\n[Not connected to dev-1. Enter: try again. Ctrl-D: close.] '\\''; ` +
+    `read -r _ || break; done"'`;
   assert.equal(
     tmux.newSession("web-alice-2", "dev-1"),
-    "tmux new-session -d -s 'web-alice-2' 'vm ssh dev-1'" +
-      " \\; set-option -t 'web-alice-2' default-command 'vm ssh dev-1'" +
+    `tmux new-session -d -s 'web-alice-2' ${login}` +
+      ` \\; set-option -t 'web-alice-2' default-command ${login}` +
       " \\; set-option -t 'web-alice-2' @machine 'dev-1'",
   );
   assert.ok(tmux.listSessions().includes("#{@machine}"));

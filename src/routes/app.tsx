@@ -22,6 +22,7 @@ import { TerminalPane } from "@/components/terminal/TerminalPane";
 import { MobileKeyBar } from "@/components/terminal/MobileKeyBar";
 import { MobilePaneSwitcher } from "@/components/terminal/MobilePaneSwitcher";
 import { DesktopSwitcher } from "@/components/terminal/DesktopSwitcher";
+import { MachineDown } from "@/components/terminal/MachineDown";
 import { colorForDesktop } from "@/components/terminal/desktop-colors";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Notice } from "@/components/ui/Notice";
@@ -101,6 +102,8 @@ function AppPage() {
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const prevSessionNames = useRef<string[]>([]);
   const wantNewestDesktop = useRef(false);
+  // Which tmux session each desktop name stood for, to notice when a name is used again.
+  const knownSessions = useRef(new Map<string, string>());
 
   // ---- gateway subscriptions ----
   useEffect(() => {
@@ -146,8 +149,7 @@ function AppPage() {
       setAddingDesktop(false);
       wantNewestDesktop.current = false;
       // "protocol" errors are bugs of ours, not something the user can act on: console only.
-      if (scope === "limit" || scope === "machine") setProblem(message);
-      else if (scope === "tmux") setProblem(`The host could not do that (${message}).`);
+      if (scope !== "protocol") setProblem(message);
     });
     return () => {
       offLayout();
@@ -156,6 +158,23 @@ function AppPage() {
       offError();
     };
   }, [client]);
+
+  // A desktop that ended, or whose name now stands for a new tmux session (its last terminal
+  // was left and the name was taken again): what the page knew of it describes windows that are
+  // gone. Forget it, and the layout is loaded again for the one that is there now.
+  useEffect(() => {
+    const now = new Map(sessions.map((s) => [s.name, `${s.id}:${s.created}`]));
+    const stale = [...knownSessions.current].filter(([name, was]) => now.get(name) !== was);
+    knownSessions.current = now;
+    if (stale.length === 0) return;
+    const drop = <T,>(p: Record<string, T>) => {
+      const next = { ...p };
+      for (const [name] of stale) delete next[name];
+      return next;
+    };
+    setLayouts(drop);
+    setActiveTabBySession(drop);
+  }, [sessions]);
 
   // First/changed sessions: keep a valid active desktop.
   useEffect(() => {
@@ -272,6 +291,8 @@ function AppPage() {
   }
   function closeTab(tab: DesktopLayout["tabs"][number]) {
     if (!activeSession) return;
+    // The last tab takes the desktop with it: the same question as the rail's close button.
+    if (tabs.length === 1 && activeDesktop) return setClosing(activeDesktop);
     for (const windowId of leafWindowIds(tab.tree)) client.killWindow(activeSession, windowId);
   }
   function splitPane(windowId: string, direction: "horizontal" | "vertical") {
@@ -478,74 +499,83 @@ function AppPage() {
 
       {/* Body: terminal area + right desktop rail */}
       <div className="flex min-h-0 flex-1">
-        <div className="relative min-w-0 flex-1">
-          {problem && (
-            <Notice
-              onDismiss={() => setProblem(null)}
-              className="absolute left-1/2 top-2 z-20 w-[min(32rem,calc(100%-1rem))] -translate-x-1/2 !bg-card shadow-lg"
-            >
-              {problem}
-            </Notice>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {activeDesktop?.machine && machines && (
+            <MachineDown
+              name={activeDesktop.machine}
+              machine={machines.find((m) => m.name === activeDesktop.machine)}
+              onChanged={vm.reload}
+            />
           )}
-          {activeTab && activeLeaf ? (
-            isMobile ? (
-              // Mobile: ignore the split layout — show only the active leaf full-screen.
-              <TerminalPane
-                key={activeLeaf}
-                client={client}
-                session={activeSession as string}
-                windowId={activeLeaf}
-                active
-                visible
-                status={status}
-                zoom={zoomByWindowId[activeLeaf] ?? 1}
-                onFocus={() => setFocusedWindowId(activeLeaf)}
-              />
+          <div className="relative min-h-0 flex-1">
+            {problem && (
+              <Notice
+                onDismiss={() => setProblem(null)}
+                className="absolute left-1/2 top-2 z-20 w-[min(32rem,calc(100%-1rem))] -translate-x-1/2 !bg-card shadow-lg"
+              >
+                {problem}
+              </Notice>
+            )}
+            {activeTab && activeLeaf ? (
+              isMobile ? (
+                // Mobile: ignore the split layout — show only the active leaf full-screen.
+                <TerminalPane
+                  key={activeLeaf}
+                  client={client}
+                  session={activeSession as string}
+                  windowId={activeLeaf}
+                  active
+                  visible
+                  status={status}
+                  zoom={zoomByWindowId[activeLeaf] ?? 1}
+                  onFocus={() => setFocusedWindowId(activeLeaf)}
+                />
+              ) : (
+                // Desktop: keep EVERY tab of the active desktop mounted and attached, showing
+                // only the active one. Hidden tabs use visibility:hidden (NOT display:none) so
+                // they keep their box size — xterm/FitAddon stay correctly sized, so switching
+                // back needs no re-attach and no tmux resize, hence no redraw flash.
+                tabs.map((tab) => {
+                  const tabVisible = tab.id === activeTab.id;
+                  // Focused pane WITHIN this tab: the global focus only counts if it belongs to
+                  // this tab; otherwise fall back to the tab's own remembered active window so the
+                  // visible tab always has a pane to highlight + focus on switch.
+                  const tabLeaves = leafWindowIds(tab.tree);
+                  const focused =
+                    tabVisible && focusedWindowId && tabLeaves.includes(focusedWindowId)
+                      ? focusedWindowId
+                      : tab.activeWindowId;
+                  return (
+                    <div
+                      key={tab.id}
+                      className="absolute inset-0"
+                      style={{ visibility: tabVisible ? "visible" : "hidden" }}
+                      aria-hidden={!tabVisible}
+                    >
+                      <PaneTree
+                        node={tab.tree}
+                        session={activeSession as string}
+                        client={client}
+                        status={status}
+                        visible={tabVisible}
+                        activeWindowId={focused}
+                        zoomByWindowId={zoomByWindowId}
+                        onFocus={setFocusedWindowId}
+                        onSplit={splitPane}
+                        onClose={closePane}
+                        onResize={resizeSplit}
+                        onZoomChange={setZoom}
+                      />
+                    </div>
+                  );
+                })
+              )
             ) : (
-              // Desktop: keep EVERY tab of the active desktop mounted and attached, showing
-              // only the active one. Hidden tabs use visibility:hidden (NOT display:none) so
-              // they keep their box size — xterm/FitAddon stay correctly sized, so switching
-              // back needs no re-attach and no tmux resize, hence no redraw flash.
-              tabs.map((tab) => {
-                const tabVisible = tab.id === activeTab.id;
-                // Focused pane WITHIN this tab: the global focus only counts if it belongs to
-                // this tab; otherwise fall back to the tab's own remembered active window so the
-                // visible tab always has a pane to highlight + focus on switch.
-                const tabLeaves = leafWindowIds(tab.tree);
-                const focused =
-                  tabVisible && focusedWindowId && tabLeaves.includes(focusedWindowId)
-                    ? focusedWindowId
-                    : tab.activeWindowId;
-                return (
-                  <div
-                    key={tab.id}
-                    className="absolute inset-0"
-                    style={{ visibility: tabVisible ? "visible" : "hidden" }}
-                    aria-hidden={!tabVisible}
-                  >
-                    <PaneTree
-                      node={tab.tree}
-                      session={activeSession as string}
-                      client={client}
-                      status={status}
-                      visible={tabVisible}
-                      activeWindowId={focused}
-                      zoomByWindowId={zoomByWindowId}
-                      onFocus={setFocusedWindowId}
-                      onSplit={splitPane}
-                      onClose={closePane}
-                      onResize={resizeSplit}
-                      onZoomChange={setZoom}
-                    />
-                  </div>
-                );
-              })
-            )
-          ) : (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              {status === "open" ? "Starting your session…" : `${status}…`}
-            </div>
-          )}
+              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                {status === "open" ? "Starting your session…" : `${status}…`}
+              </div>
+            )}
+          </div>
         </div>
         {/* Desktop: the chooser is the right rail. On mobile it moves to the top strip. */}
         {!isMobile && (
