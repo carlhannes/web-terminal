@@ -238,6 +238,7 @@ const ROUTES: Route[] = [
       docker: "Docker with compose and buildx, usable without sudo",
       screens:
         "Graphical screens for people and agents: `desk new` makes one, each a desktop of its own",
+      nvidia: "NVIDIA driver for the machine's GPU slices (give it one first)",
     }),
   ],
   ["GET", /^\/releases$/, () => ["26.04", "24.04"]],

@@ -3,7 +3,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, inputClass } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Notice";
-import { useVm, vmCall, type Gpus, type Machine } from "@/lib/vm";
+import { GPU_DRIVER_EXTRA, useVm, vmCall, type Gpus, type Machine } from "@/lib/vm";
 
 import { Check } from "./Check";
 import { ConfirmAction } from "./ConfirmAction";
@@ -94,6 +94,9 @@ function Extras({ machine: m, onChanged }: Props) {
             </p>
             {known?.includes(key) ? (
               <span className="text-muted-foreground">Installed</span>
+            ) : key === GPU_DRIVER_EXTRA && m.gpus.length === 0 ? (
+              // Without a GPU in the machine the driver's install fails.
+              <span className="text-muted-foreground">Add a GPU first, below</span>
             ) : (
               <Button
                 busy={pending === key}
@@ -166,6 +169,7 @@ function GpuSettings({ machine: m, onChanged }: Props) {
   const blocked = useId();
   const group = useRef<HTMLDivElement>(null);
   const gpus = useVm<Gpus>("/gpus");
+  const extras = useVm<Record<string, string>>("/opts");
   const [vram, setVram] = useState("8");
   const [count, setCount] = useState("1");
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -178,6 +182,13 @@ function GpuSettings({ machine: m, onChanged }: Props) {
   const changed = async () => {
     await Promise.all([onChanged(), gpus.reload()]);
   };
+  // Only when the host has the driver as an extra and keeps the machine's list: an older machine
+  // (opts not known) may have got its driver by hand.
+  const needsDriver =
+    m.gpus.length > 0 &&
+    extras.data?.[GPU_DRIVER_EXTRA] !== undefined &&
+    m.opts != null &&
+    !m.opts.includes(GPU_DRIVER_EXTRA);
 
   function add(e: FormEvent) {
     e.preventDefault();
@@ -205,6 +216,13 @@ function GpuSettings({ machine: m, onChanged }: Props) {
           : `This machine has ${m.gpus.length === 1 ? "1 GPU" : `${m.gpus.length} GPUs`}: `}
         <span className="font-mono text-xs">{m.gpus.join(", ")}</span>
       </p>
+      {needsDriver && (
+        <p role="status">
+          {m.name} cannot use {m.gpus.length === 1 ? "its GPU" : "its GPUs"} yet: the driver is not
+          installed in it. {stopped ? `Start ${m.name}, then install` : "Install"} the extra{" "}
+          <span className="font-medium">{GPU_DRIVER_EXTRA}</span> under Extras above.
+        </p>
+      )}
       <p className="text-muted-foreground">
         Free memory on the host's cards:{" "}
         {Object.entries(gpus.data.free_gib)
