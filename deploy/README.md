@@ -2,7 +2,7 @@
 
 Two container roles from **one image** (`Containerfile`): the **app** (Nitro web server)
 and the **gateway** (ssh2 + tmux WebSocket). A **Caddy** reverse proxy terminates TLS and
-routes `/ws` + `/auth` to the gateway and everything else to the app. The gateway then
+routes the gateway's paths (`/ws`, `/auth`, and for the optional virtual machines `/vm`, `/vnc`) to the gateway and everything else to the app. The gateway then
 SSHes into a host running `sshd` + `tmux` (your real host in prod; a throwaway container
 for testing).
 
@@ -11,7 +11,7 @@ for testing).
 
 ```
 browser ──https──> Caddy (webterm-proxy)
-                     ├── /ws, /auth ──> webterm-gateway :8081 ──ssh2──> sshd + tmux (host)
+                     ├── /ws, /auth (/vm, /vnc) ──> webterm-gateway :8081 ──ssh2──> sshd + tmux (host)
                      └── everything ──> webterm-app     :3000
 ```
 
@@ -162,7 +162,7 @@ systemctl --user restart web-terminal
 
 The boot service serves a **self-signed** cert (fine for LAN/IP). For a public domain with a
 browser-trusted cert, front the app + gateway with a reverse proxy that does ACME —
-`deploy/Caddyfile` is a ready template (set `SITE_ADDRESS=your-domain`; it routes `/ws`+`/auth`
+`deploy/Caddyfile` is a ready template (set `SITE_ADDRESS=your-domain`; it routes the gateway's paths
 → gateway and everything else → app) — and give the gateway the production settings above,
 with `ALLOWED_ORIGIN=https://your-domain`.
 

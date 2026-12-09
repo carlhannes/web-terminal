@@ -63,6 +63,15 @@ Configure via env (see `.env.example`). Key vars: `SSH_HOST`/`SSH_PORT`,
 `SSH_KNOWN_HOSTS` (required in prod), `ALLOWED_ORIGIN` (required in prod),
 `GATEWAY_PORT` (default 8081).
 
+## Virtual machines (optional)
+
+On a host with a VM API the gateway also serves `GET/POST/DELETE /vm/*` (a pass-through to the
+API, `vm-proxy.ts`) and `ws /vnc/<machine>` (the machine's VNC stream, `vnc-bridge.ts`), and
+`newSession` takes a `machine` (a desktop whose windows run `vm ssh <machine>`). All of it
+rides the user's SSH connection (`HostConnection.forward`). Settings: `VM_API_PORT` (8686)
+and `VM_API_TOKEN_FILE` (`/home/vms/api-token`); the defaults are harmless on a host without
+the API. The contract and the reasoning: [`docs/virtual-machines.md`](../docs/virtual-machines.md).
+
 ## Mock host (UI dev without SSH)
 
 For UI work without an SSH host, run the **real gateway** with `MOCK_SSH=1` — only the
@@ -77,7 +86,9 @@ The seam is the `HostConnection` interface (`ssh-connection.ts`): the real `User
 talks to ssh2; `fake-host-connection.ts` (dev-only, dynamically imported, **forced off in
 production** via `cfg.mockSsh`) emulates **only the remote host** — tmux (in the exact `-F`
 format the parsers expect) and a fake shell that prints `This is not a real shell, for UI
-testing purposes only` and answers every command with `<cmd>: command not found`.
+testing purposes only` and answers every command with `<cmd>: command not found`. It also
+offers a fake VM API (`fake-vm-api.ts`, three machines kept in memory), so the machine pages
+work too; sign in as `novm` to be a user without it. There is no fake screen.
 
 Because the rest is real, this exercises the actual auth/WS, protocol dispatch, `tmux.ts`
 command building + parsing, `reconcileLayout`, **the disk-backed `LayoutStore`** (so
@@ -86,7 +97,7 @@ splits/zoom persist for real), the registry timers, and window polling.
 Dev note: `npm run dev`'s Vite `server.proxy` is inert (the Nitro dev server owns the
 pipeline), so the browser talks to the gateway cross-origin on `:8081`. `dev:mock` just sets
 the `VITE_TERMINAL_GATEWAY_HTTP_URL`/`_WS_URL` overrides for you, and `MOCK_SSH` mode adds
-the matching dev-only CORS on `/auth` so that cross-origin call works (WebSockets aren't
+the matching dev-only CORS on `/auth` and `/vm` so that cross-origin call works (WebSockets aren't
 CORS-gated). For true same-origin / dev↔prod parity, use `deploy/run-local.sh` (Caddy).
 
 ## Checks

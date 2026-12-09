@@ -18,6 +18,33 @@ public disclosure.
   logged. The session is tracked by an opaque `HttpOnly; SameSite=Strict` cookie mapping to
   the live connection (an in-memory registry).
 
+## Virtual machines (optional)
+
+Only on a host that offers a VM API ([docs/virtual-machines.md](docs/virtual-machines.md)):
+
+- The gateway reads the API's bearer token **as the signed-in user**, over their SSH
+  connection, and keeps it in memory for that login. It is never sent to the browser. Who may
+  manage machines is therefore decided on the host, by who can read the token file.
+- Such a user is a full VM administrator through the web: every route of the API is passed
+  on, including ones that run commands inside machines. That is the same power they have in a
+  shell on the host; the web adds no rights and removes none.
+- `/vm/*` writes and the `/vnc/*` upgrade are refused unless the `Origin` is allowed. The
+  session cookie is sent to every port of the same host name, so this check is what stops
+  another site, or another service on the host, from acting as the user. It is only enforced
+  in **production mode** (`NODE_ENV=production` + `ALLOWED_ORIGIN`): run nothing else where
+  VM features are in reach.
+- The browser cannot choose what the gateway connects to: API paths are checked, the VNC
+  target is the host's loopback and a port the API reports, and machine names are validated
+  before they reach a tmux command.
+- A machine's screen is a VNC server on the host's loopback, typically without a password:
+  anyone with a shell on the host can reach it, with or without web-terminal.
+- The token goes to whatever listens on the API's port on the host's loopback. The port is an
+  unprivileged one, so while the API is down another account on the host could listen there
+  and receive it. Keep the API running (start it at boot, restart it on failure), or do not
+  offer VM features on a host with accounts you do not trust.
+- Needs sshd's `AllowTcpForwarding` (the default). A signed-in user can already forward
+  ports with their own SSH client; the gateway forwards only to the host's loopback.
+
 ## Hardening checklist (production)
 
 - **TLS everywhere** — terminate HTTPS/`wss` at the reverse proxy; set a real domain

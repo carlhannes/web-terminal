@@ -18,7 +18,11 @@ Goals, in priority order:
    codebase a newcomer can understand in an afternoon.
 3. **Secure by default** — loopback HTTP for convenience, HTTPS elsewhere; never log/store
    passwords; sane production hardening documented.
-4. **Small and focused** — a terminal, not a platform. Resist scope creep.
+4. **Small and focused** — a terminal first, not a platform. Resist scope creep. There is
+   one optional extension: on a host that offers a VM API, desktops can live in virtual
+   machines, and the app can manage those machines and show their screens
+   ([docs/virtual-machines.md](docs/virtual-machines.md)). It turns itself on per user and
+   the terminal must work unchanged without it; VM logic belongs in the host's API, not here.
 
 ## Architecture (orient yourself, then read the READMEs)
 
@@ -33,6 +37,9 @@ Goals, in priority order:
   `server/protocol.ts` (single source of truth for the protocol).
 - Model: **Desktop = tmux session**, **terminal = tmux window**; the web tabs/splits are a
   best-effort presentation layer persisted per-user in a JSON sidecar.
+- Optional virtual machines: the gateway passes `/vm/*` and `/vnc/*` on to the host through
+  the user's SSH connection; a desktop in a machine is a tmux session whose windows run
+  `vm ssh` ([docs/virtual-machines.md](docs/virtual-machines.md)).
 - Security policy & threat model: [SECURITY.md](SECURITY.md). Dev/contrib flow:
   [CONTRIBUTING.md](CONTRIBUTING.md).
 
