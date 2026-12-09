@@ -3,7 +3,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, inputClass } from "@/components/ui/Field";
 import { Notice } from "@/components/ui/Notice";
-import { useVm, vmCall } from "@/lib/vm";
+import { GPU_DRIVER_EXTRA, useVm, vmCall } from "@/lib/vm";
 
 import { Check } from "./Check";
 import { NumberField } from "./NumberField";
@@ -29,7 +29,15 @@ interface Props {
 export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
   const heading = useId();
   const nameInput = useRef<HTMLInputElement>(null);
-  const extras = useVm<Record<string, string>>("/opts");
+  const allExtras = useVm<Record<string, string>>("/opts");
+  // A new machine has no GPU yet (one is added on its page, while it is stopped), so the GPU's
+  // driver cannot be installed at its first boot: it is offered there, not here.
+  const extras = {
+    ...allExtras,
+    data:
+      allExtras.data &&
+      Object.fromEntries(Object.entries(allExtras.data).filter(([k]) => k !== GPU_DRIVER_EXTRA)),
+  };
   // The host's Ubuntu releases, its default first. A host without the list gets its default.
   const releases = useVm<string[]>("/releases");
   // The host's own defaults.
