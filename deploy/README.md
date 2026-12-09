@@ -198,8 +198,10 @@ Find the `auth failed` line and check its `reason`:
 - **TLS / cookies:** the auth cookie is `SameSite=Strict` and (in prod) `Secure`, so prod
   must be HTTPS — set `SITE_ADDRESS=your-domain` (Caddy auto-provisions a cert) and
   `COOKIE_SECURE=true`. Plain HTTP only works for local eval (NODE_ENV unset).
-- The host must allow **password** SSH auth for these users (no key-only / MFA), and tmux
-  must be installed on it.
+- The host must allow **password** SSH auth for these users, and tmux must be installed on
+  it. A user can then add a passkey and sign in with that instead, which needs the site on
+  HTTPS with a certificate the browser trusts, on a host name (not the LAN address with the
+  self-signed certificate).
 
 > Not verified in CI — these artifacts were authored against Podman's documented behavior
 > but exercised by you on the target host. The pure app/gateway code is unit-tested and the

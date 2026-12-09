@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Plus, X, LogOut, Pencil } from "lucide-react";
+import { KeyRound, Plus, X, LogOut, Pencil } from "lucide-react";
 
 // Correlation id for newWindow requests. NOT crypto.randomUUID(): that is
 // secure-context-only and is undefined over plain http://<LAN-IP>, which silently
@@ -408,6 +408,12 @@ function AppPage() {
         </button>
         <div className="ml-auto flex items-center gap-2 pr-1">
           {connecting && <span className="text-[11px] text-black/70">{status}…</span>}
+          <Link
+            to="/keys"
+            className="flex h-7 items-center gap-1 rounded-md px-2 text-xs text-black/70 hover:bg-black/10 hover:text-black"
+          >
+            <KeyRound size={12} /> keys
+          </Link>
           <button
             type="button"
             onClick={logout}

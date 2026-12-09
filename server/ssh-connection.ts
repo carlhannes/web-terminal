@@ -1,4 +1,4 @@
-import { Client, type ClientChannel, type ConnectConfig } from "ssh2";
+import { Client, type AuthHandlerMiddleware, type ClientChannel, type ConnectConfig } from "ssh2";
 
 import type { GatewayConfig } from "./config";
 import { tmux } from "./tmux";
@@ -59,6 +59,14 @@ export function classifyConnectError(err: unknown): { reason: AuthFailReason; de
   return { reason: "other", detail };
 }
 
+/**
+ * How to log in: the user's password, or login steps of the caller's own (a passkey, see
+ * key-login.ts), which may take `timeoutMs` while a person answers a prompt.
+ */
+export type SshAuth =
+  | { password: string }
+  | { steps: (client: Client) => AuthHandlerMiddleware; timeoutMs: number };
+
 // One ssh2 connection per authenticated user, reused for many channels:
 // short-lived `exec` channels for tmux control ops (serialized) and one
 // interactive shell channel per attached pane (the live stream).
@@ -83,7 +91,7 @@ export class UserConnection implements HostConnection {
 
   static connect(
     username: string,
-    password: string,
+    auth: SshAuth,
     cfg: GatewayConfig,
     hostVerifier: ConnectConfig["hostVerifier"],
   ): Promise<UserConnection> {
@@ -98,14 +106,22 @@ export class UserConnection implements HostConnection {
       client.on("error", (err) => {
         if (settled) return;
         settled = true;
+        client.destroy(); // a login that failed keeps no connection to the host open
         reject(err);
+      });
+      // The host can also just hang up during a login (sshd's LoginGraceTime), with no error.
+      client.on("close", () => {
+        if (settled) return;
+        settled = true;
+        reject(new Error("the host closed the connection during the login"));
       });
       client.connect({
         host: cfg.sshHost,
         port: cfg.sshPort,
         username,
-        password,
-        readyTimeout: 15_000,
+        ...("password" in auth
+          ? { password: auth.password, readyTimeout: 15_000 }
+          : { authHandler: auth.steps(client), readyTimeout: auth.timeoutMs }),
         keepaliveInterval: 15_000,
         keepaliveCountMax: 3,
         hostVerifier,

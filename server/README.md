@@ -116,10 +116,29 @@ To run the **whole stack** (app + gateway + reverse proxy) and to start it on bo
 one-command systemd installer, see [`deploy/README.md`](../deploy/README.md).
 (`podman` and `docker` CLIs are interchangeable here.)
 
+## Passkey login
+
+The idea is at the top of `ssh-key.ts`, the wire formats the browser and the gateway share.
+`key-login.ts` is the gateway's half: the two-step login (`/auth/key/start`, then
+`/auth/key/finish`), the book that says whose each passkey is, and the command that adds a
+key to `authorized_keys` (`/auth/keys`). The browser's half is `src/lib/passkey.ts`, used by
+the sign-in page and the keys page.
+
+sshd does the checking: it reads a browser's WebAuthn signature as it is (OpenSSH 8.4 or
+later, default configuration). The SSH library knows neither security keys nor those
+signatures, so `passkeyAuth` in `key-login.ts` builds the login request itself and reaches
+into the library to send it. That is the one place that depends on the library's insides;
+`key-login.test.ts` fails first if an upgrade moves them.
+
+To verify by hand, serve the app and the gateway on one origin (`deploy/run-local.sh`, or any
+reverse proxy in front of `npm run dev` and `npm run gateway:dev`) at `http://localhost:…`,
+sign in with a password, make a passkey on the keys page, sign out, and sign in with it.
+Then remove its line from `~/.ssh/authorized_keys` on the host: the sign-in must fail.
+
 ## Security (production)
 
 - Put a TLS reverse proxy in front; the gateway binds `127.0.0.1` only.
 - Set `SSH_KNOWN_HOSTS` (host-key pinning; gateway refuses to start without it in
   prod) and `ALLOWED_ORIGIN` (anti-CSWSH on the cookie-authenticated WS).
 - Passwords are used only to open the ssh2 connection and are never stored or
-  logged. The auth cookie is `HttpOnly; Secure; SameSite=Strict`.
+  logged. With a passkey there is no secret to handle at all. The auth cookie is `HttpOnly; Secure; SameSite=Strict`.
