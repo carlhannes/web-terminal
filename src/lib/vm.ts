@@ -41,6 +41,8 @@ export interface Machine {
   last?: { snapshot?: LastRun; backup?: LastRun };
   /** The extras it got. null: not known (made before the host kept the list). */
   opts?: string[] | null;
+  /** Its keyboard layout, like se (null: not known, made before the host kept it). */
+  keyboard?: string | null;
 }
 
 /** A graphical screen inside a machine (the extra `screens`; `desk` there). */

@@ -40,6 +40,7 @@ export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
     disk: "120",
     extras: [] as string[],
     release: "",
+    keyboard: "",
     autostart: true,
   });
   const [nameError, setNameError] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
         disk: `${form.disk}G`,
         ...(form.extras.length ? { opt: form.extras.join(",") } : {}),
         ...(form.release ? { release: form.release } : {}),
+        ...(form.keyboard.trim() ? { keyboard: form.keyboard.trim() } : {}),
         ...(form.autostart ? {} : { no_autostart: true }),
       }),
     );
@@ -135,6 +137,20 @@ export function NewMachineForm({ taken, onCancel, onCreated }: Props) {
               </select>
             </Field>
           )}
+          <Field
+            label="Keyboard layout"
+            hint="The keyboard you will use its console and screens from, like se, us or de-nodeadkeys. Empty: the host's default."
+            className="max-w-sm"
+          >
+            <input
+              value={form.keyboard}
+              onChange={(e) => set("keyboard", e.target.value)}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              className={`${inputClass} font-mono`}
+            />
+          </Field>
           {extras.data && Object.keys(extras.data).length > 0 && (
             <fieldset>
               <legend className="mb-1 text-xs font-medium text-muted-foreground">

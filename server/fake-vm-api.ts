@@ -41,6 +41,7 @@ interface Machine {
   schedule?: Record<string, unknown>;
   last?: Record<string, unknown>;
   opts?: string[] | null;
+  keyboard?: string | null;
   snapshots: Snapshot[];
   backups: BackupPoint[];
 }
@@ -180,6 +181,7 @@ const ROUTES: Route[] = [
       const m = machine(name, {
         cpus: Number(body.cpus) || 4,
         display: body.no_display ? null : { port: 5901 },
+        keyboard: String(body.keyboard ?? "us"),
         opts: String(body.opt ?? "")
           .split(",")
           .filter(Boolean),

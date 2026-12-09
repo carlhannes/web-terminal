@@ -54,7 +54,7 @@ web-terminal does not ship the API. It expects this contract (the fake in
 | Route | Purpose |
 | --- | --- |
 | `GET /machines` | `{ machines: Machine[], host: Host }` |
-| `POST /machines` | create; body `name`, `cpus`, `memory`, `disk`, `release`, `opt`, `no_start`, `no_autostart` (a new machine has a console; `no_display` leaves it out) |
+| `POST /machines` | create; body `name`, `cpus`, `memory`, `disk`, `release`, `keyboard` (its layout, for its console and screens), `opt`, `no_start`, `no_autostart` (a new machine has a console; `no_display` leaves it out) |
 | `GET /machines/NAME`, `DELETE /machines/NAME` | one machine; delete it |
 | `POST /machines/NAME/{start,stop,reboot,pause,resume}` | power (`stop` takes `force`) |
 | `POST /machines/NAME/autostart`, `…/display` | body `state: "on" \| "off"` |

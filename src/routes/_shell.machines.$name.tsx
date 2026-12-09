@@ -91,6 +91,7 @@ function MachineView({ name }: { name: string }) {
         </Fact>
         <Fact label="GPUs">{m.gpus.length || "none"}</Fact>
         <Fact label="Console">{m.display ? "yes" : "none"}</Fact>
+        {m.ours && <Fact label="Keyboard">{m.keyboard ?? "not recorded"}</Fact>}
         {m.ours && (
           <Fact label="Extras">
             {m.opts == null ? "not recorded" : m.opts.join(", ") || "none"}
