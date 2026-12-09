@@ -7,6 +7,7 @@ import {
   decodeOutputFrame,
   reconcileLayout,
   type WorkspaceLayout,
+  WorkspaceLayoutSchema,
   type WindowInfo,
 } from "./protocol";
 
@@ -112,6 +113,16 @@ test("reconcileLayout: drops empty tabs and appends unknown windows", () => {
   assert.deepEqual(out.tabs[0].tree, { kind: "leaf", windowId: "@0" });
   // Orphan tabs carry NO persisted name; the client derives a live label (cwd basename).
   assert.equal(out.tabs[0].name, undefined);
+});
+
+test("reconcileLayout: keeps the open screen tabs, and the schema refuses odd screen ids", () => {
+  const saved: WorkspaceLayout = {
+    order: 0,
+    tabs: [{ id: "t", activeWindowId: "@0", tree: { kind: "leaf", windowId: "@0" } }],
+    screens: ["console", "2"],
+  };
+  assert.deepEqual(reconcileLayout(saved, [win("@0", 0, "zsh")]).screens, ["console", "2"]);
+  assert.equal(WorkspaceLayoutSchema.safeParse({ ...saved, screens: ["../x"] }).success, false);
 });
 
 test("reconcileLayout: empty windows snapshot keeps the saved split tree intact", () => {
