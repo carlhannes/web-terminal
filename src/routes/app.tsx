@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Plus, X, LogOut, Pencil } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Box, Plus, X, LogOut, Pencil } from "lucide-react";
 
 // Correlation id for newWindow requests. NOT crypto.randomUUID(): that is
 // secure-context-only and is undefined over plain http://<LAN-IP>, which silently
@@ -21,11 +22,16 @@ import { TerminalPane } from "@/components/terminal/TerminalPane";
 import { MobileKeyBar } from "@/components/terminal/MobileKeyBar";
 import { MobilePaneSwitcher } from "@/components/terminal/MobilePaneSwitcher";
 import { DesktopSwitcher } from "@/components/terminal/DesktopSwitcher";
-import { colorForIndex } from "@/components/terminal/desktop-colors";
+import { colorForDesktop } from "@/components/terminal/desktop-colors";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Notice } from "@/components/ui/Notice";
+import type { SessionInfo } from "@/components/terminal/types";
 import { useTerminalGateway } from "@/hooks/useTerminalGateway";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
-import { gatewayHttpBase } from "@/lib/terminal-gateway";
+import { signOut } from "@/lib/session";
+import { useVm, type Machine } from "@/lib/vm";
+import { desktopNumber } from "../../server/protocol";
 
 export const Route = createFileRoute("/app")({
   head: () => ({ meta: [{ title: "Web Terminal" }] }),
@@ -49,13 +55,18 @@ function basename(path: string): string {
   return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
 }
 
-/** Display label for a tab: the user's custom name if set, else the active window's cwd. */
+/**
+ * Display label for a tab: the user's custom name if set, else the active window's cwd. In a
+ * machine's desktop the host cannot see the shell's directory; the machine's name is beside the tabs.
+ */
 function tabLabel(
   tab: { name?: string; activeWindowId: string },
   cwdByWindowId: Record<string, string>,
+  machine?: string,
 ): string {
   const custom = tab.name?.trim();
   if (custom) return custom;
+  if (machine) return "Terminal";
   const cwd = cwdByWindowId[tab.activeWindowId];
   return (cwd && basename(cwd)) || "Terminal";
 }
@@ -76,6 +87,15 @@ function AppPage() {
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   // Right-click tab context menu (viewport coords), or null when closed.
   const [tabMenu, setTabMenu] = useState<{ tabId: string; x: number; y: number } | null>(null);
+  // Something the gateway refused or failed (too many desktops, a stopped machine, …).
+  const [problem, setProblem] = useState<string | null>(null);
+  // A new desktop was asked for and has not appeared yet (a machine's takes a moment).
+  const [addingDesktop, setAddingDesktop] = useState(false);
+  // The desktop the user asked to close, while the question is open.
+  const [closing, setClosing] = useState<SessionInfo | null>(null);
+  // The host's machines, if it has a VM API for this login (else the menu offers none).
+  const vm = useVm<{ machines: Machine[] }>("/machines", 10_000);
+  const machines = vm.missing ? undefined : vm.data?.machines;
 
   const intents = useRef(new Map<string, SplitIntent | TabIntent>());
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -122,10 +142,18 @@ function AppPage() {
       }
       setFocusedWindowId(windowId);
     });
+    const offError = client.onError((scope, message) => {
+      setAddingDesktop(false);
+      wantNewestDesktop.current = false;
+      // "protocol" errors are bugs of ours, not something the user can act on: console only.
+      if (scope === "limit" || scope === "machine") setProblem(message);
+      else if (scope === "tmux") setProblem(`The host could not do that (${message}).`);
+    });
     return () => {
       offLayout();
       offWindows();
       offCreated();
+      offError();
     };
   }, [client]);
 
@@ -137,6 +165,7 @@ function AppPage() {
       if (added) {
         setActiveSession(added);
         wantNewestDesktop.current = false;
+        setAddingDesktop(false);
       }
     }
     prevSessionNames.current = names;
@@ -195,8 +224,8 @@ function AppPage() {
   }, [tabMenu]);
 
   // ---- derived ----
-  const activeIndex = sessions.findIndex((s) => s.name === activeSession);
-  const accent = colorForIndex(activeIndex >= 0 ? activeIndex : 0);
+  const activeDesktop = sessions.find((s) => s.name === activeSession);
+  const accent = colorForDesktop(activeSession ?? "");
   const activeLayout = activeSession ? layouts[activeSession] : undefined;
   const zoomByWindowId = activeLayout?.windowZooms ?? {};
   const tabs = activeLayout?.tabs ?? [];
@@ -221,18 +250,22 @@ function AppPage() {
   function selectDesktop(name: string) {
     setActiveSession(name);
   }
-  function addDesktop() {
+  function addDesktop(machine?: string) {
+    setProblem(null);
     wantNewestDesktop.current = true;
-    client.newSession();
+    setAddingDesktop(true);
+    client.newSession(machine);
   }
-  function removeDesktop(name: string) {
-    client.killSession(name);
+  function closeDesktop(session: SessionInfo) {
+    setClosing(null);
+    client.killSession(session.name);
   }
   function selectTab(tabId: string) {
     if (activeSession) setActiveTabBySession((p) => ({ ...p, [activeSession]: tabId }));
   }
   function addTab() {
     if (!activeSession) return;
+    setProblem(null);
     const requestId = nextReqId();
     intents.current.set(requestId, { kind: "tab", session: activeSession });
     client.newWindow(activeSession, undefined, requestId);
@@ -243,6 +276,7 @@ function AppPage() {
   }
   function splitPane(windowId: string, direction: "horizontal" | "vertical") {
     if (!activeSession) return;
+    setProblem(null);
     const requestId = nextReqId();
     intents.current.set(requestId, {
       kind: "split",
@@ -296,14 +330,9 @@ function AppPage() {
     setTabMenu(null);
     setEditingTabId(tabId);
   }
-  async function logout() {
-    try {
-      await fetch(`${gatewayHttpBase()}/auth/logout`, { method: "POST", credentials: "include" });
-    } catch {
-      /* ignore */
-    }
+  function logout() {
     client.disconnect();
-    window.location.href = "/login";
+    void signOut();
   }
 
   const connecting = status === "connecting" || status === "reconnecting";
@@ -322,6 +351,9 @@ function AppPage() {
           activeSession={activeSession}
           onSelect={selectDesktop}
           onAdd={addDesktop}
+          onRemove={setClosing}
+          machines={machines}
+          adding={addingDesktop}
         />
       )}
 
@@ -330,19 +362,29 @@ function AppPage() {
         className="flex h-9 shrink-0 items-end gap-1 px-2 transition-colors"
         style={{ backgroundColor: accent }}
       >
+        {/* Where this desktop's terminals run, when that is not the host itself. */}
+        {activeDesktop?.machine && (
+          <Link
+            to="/machines/$name"
+            params={{ name: activeDesktop.machine }}
+            title={`This desktop is in the machine ${activeDesktop.machine}`}
+            className="mb-0.5 flex h-6 items-center gap-1 self-end rounded bg-black/20 px-2 font-mono text-xs text-black hover:bg-black/30"
+          >
+            <Box size={12} aria-hidden /> {activeDesktop.machine}
+          </Link>
+        )}
         {tabs.map((t) => {
           const isActive = t.id === activeTab?.id;
           const editing = editingTabId === t.id;
           return (
             <div
               key={t.id}
-              onClick={() => !editing && selectTab(t.id)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setEditingTabId(null);
                 setTabMenu({ tabId: t.id, x: e.clientX, y: e.clientY });
               }}
-              className={`group relative flex h-7 cursor-pointer items-center gap-2 rounded-t-md px-3 text-xs transition-colors ${
+              className={`group relative flex h-7 items-center gap-2 rounded-t-md px-3 text-xs transition-colors ${
                 isActive
                   ? "text-foreground"
                   : "bg-card/40 text-muted-foreground hover:bg-card/70 hover:text-foreground"
@@ -353,7 +395,8 @@ function AppPage() {
                 <input
                   autoFocus
                   defaultValue={t.name ?? ""}
-                  placeholder={tabLabel(t, cwdByWindowId)}
+                  aria-label="Tab name"
+                  placeholder={tabLabel(t, cwdByWindowId, activeDesktop?.machine)}
                   onClick={(e) => e.stopPropagation()}
                   onFocus={(e) => e.currentTarget.select()}
                   onKeyDown={(e) => {
@@ -372,16 +415,18 @@ function AppPage() {
                   className="w-24 rounded bg-black/40 px-1 font-mono text-base text-foreground outline-none ring-1 ring-primary/60"
                 />
               ) : (
-                <span
-                  className="font-mono"
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    beginRename(t.id);
-                  }}
-                  title="Double-click to rename"
+                // The stretched ::after makes the whole tab the button's hit area.
+                <button
+                  type="button"
+                  aria-current={isActive || undefined}
+                  onClick={() => selectTab(t.id)}
+                  onDoubleClick={() => beginRename(t.id)}
+                  onKeyDown={(e) => e.key === "F2" && beginRename(t.id)}
+                  title="Double-click or F2 to rename"
+                  className="cursor-pointer font-mono after:absolute after:inset-0 after:content-['']"
                 >
-                  {tabLabel(t, cwdByWindowId)}
-                </span>
+                  {tabLabel(t, cwdByWindowId, activeDesktop?.machine)}
+                </button>
               )}
               <button
                 type="button"
@@ -389,8 +434,8 @@ function AppPage() {
                   e.stopPropagation();
                   closeTab(t);
                 }}
-                className="touch-visible rounded p-0.5 opacity-0 hover:bg-muted group-hover:opacity-100"
-                aria-label="Close tab"
+                className={`touch-visible relative z-10 rounded p-0.5 hover:bg-muted focus-visible:opacity-100 group-hover:opacity-100 ${isActive ? "" : "opacity-0"}`}
+                aria-label={`Close tab ${tabLabel(t, cwdByWindowId, activeDesktop?.machine)}`}
               >
                 <X size={11} />
               </button>
@@ -402,18 +447,31 @@ function AppPage() {
           onClick={addTab}
           disabled={!activeSession}
           className="ml-1 flex h-7 w-7 items-center justify-center rounded-md text-black/70 hover:bg-black/10 hover:text-black disabled:opacity-40"
-          aria-label="New terminal"
+          aria-label="New tab"
+          title="New tab"
         >
           <Plus size={14} />
         </button>
         <div className="ml-auto flex items-center gap-2 pr-1">
-          {connecting && <span className="text-[11px] text-black/70">{status}…</span>}
+          {connecting && (
+            <span role="status" className="text-[11px] text-black/70">
+              {status}…
+            </span>
+          )}
+          {machines && (
+            <Link
+              to="/machines"
+              className="flex h-7 items-center gap-1 rounded-md px-2 text-xs text-black/70 hover:bg-black/10 hover:text-black"
+            >
+              <Box size={12} aria-hidden /> Machines
+            </Link>
+          )}
           <button
             type="button"
             onClick={logout}
             className="flex h-7 items-center gap-1 rounded-md px-2 text-xs text-black/70 hover:bg-black/10 hover:text-black"
           >
-            <LogOut size={12} /> sign out
+            <LogOut size={12} aria-hidden /> Sign out
           </button>
         </div>
       </div>
@@ -421,6 +479,14 @@ function AppPage() {
       {/* Body: terminal area + right desktop rail */}
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
+          {problem && (
+            <Notice
+              onDismiss={() => setProblem(null)}
+              className="absolute left-1/2 top-2 z-20 w-[min(32rem,calc(100%-1rem))] -translate-x-1/2 !bg-card shadow-lg"
+            >
+              {problem}
+            </Notice>
+          )}
           {activeTab && activeLeaf ? (
             isMobile ? (
               // Mobile: ignore the split layout — show only the active leaf full-screen.
@@ -489,7 +555,9 @@ function AppPage() {
             activeSession={activeSession}
             onSelect={selectDesktop}
             onAdd={addDesktop}
-            onRemove={removeDesktop}
+            onRemove={setClosing}
+            machines={machines}
+            adding={addingDesktop}
           />
         )}
       </div>
@@ -510,6 +578,23 @@ function AppPage() {
           onZoomChange={(z) => activeLeaf && setZoom(activeLeaf, z)}
         />
       )}
+
+      <ConfirmDialog
+        open={closing !== null}
+        title={closing ? `Close desktop ${desktopNumber(closing.name)}?` : ""}
+        confirmLabel="Close desktop"
+        danger
+        onConfirm={() => closing && closeDesktop(closing)}
+        onCancel={() => setClosing(null)}
+      >
+        {closing && (
+          <p>
+            {closing.windows === 1 ? "Its terminal ends" : `Its ${closing.windows} terminals end`},
+            with everything running in {closing.windows === 1 ? "it" : "them"}.
+            {closing.machine && ` The machine ${closing.machine} keeps running.`}
+          </p>
+        )}
+      </ConfirmDialog>
 
       {/* Tab context menu (right-click). Backdrop closes it on any outside click. */}
       {tabMenu && (

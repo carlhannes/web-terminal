@@ -1,4 +1,6 @@
-// 8 distinct desktop accent colors — cycled by desktop index. Single source of truth for
+import { desktopNumber } from "../../../server/protocol";
+
+// 8 distinct desktop accent colors — cycled by desktop number. Single source of truth for
 // desktop coloring, shared by DesktopSwitcher (the chooser buttons) and app.tsx (tab-bar
 // accent). Kept in its own module so DesktopSwitcher only exports a component (react-refresh).
 const DESKTOP_COLORS = [
@@ -12,4 +14,6 @@ const DESKTOP_COLORS = [
   "oklch(0.72 0.17 35)", // orange
 ];
 
-export const colorForIndex = (i: number) => DESKTOP_COLORS[i % DESKTOP_COLORS.length];
+/** A desktop's colour follows its number, so it keeps it when another desktop is closed. */
+export const colorForDesktop = (session: string) =>
+  DESKTOP_COLORS[(desktopNumber(session) - 1) % DESKTOP_COLORS.length];

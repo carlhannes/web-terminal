@@ -38,14 +38,15 @@ export function PaneTree(props: Props) {
       <div
         className={`group relative h-full min-h-0 w-full min-w-0 border ${active ? "border-primary/60" : "border-transparent"}`}
       >
-        <div className="pointer-events-none absolute right-1 top-1 z-10 flex gap-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+        {/* Shown on hover, and when one of them has the keyboard focus (Tab reaches them). */}
+        <div className="pointer-events-none absolute right-1 top-1 z-10 flex gap-1 opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
           <IconBtn title="Split right" onClick={() => props.onSplit(node.windowId, "horizontal")}>
             <SplitSquareHorizontal size={12} />
           </IconBtn>
           <IconBtn title="Split down" onClick={() => props.onSplit(node.windowId, "vertical")}>
             <SplitSquareVertical size={12} />
           </IconBtn>
-          <IconBtn title="Close terminal" onClick={() => props.onClose(node.windowId)}>
+          <IconBtn title="Close pane" onClick={() => props.onClose(node.windowId)}>
             <X size={12} />
           </IconBtn>
           <ZoomSelect
@@ -117,6 +118,7 @@ function IconBtn({
     <button
       type="button"
       title={title}
+      aria-label={title}
       onClick={onClick}
       className="rounded border border-border bg-card/80 p-1 text-muted-foreground hover:bg-card hover:text-foreground"
     >

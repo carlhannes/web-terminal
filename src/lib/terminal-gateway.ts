@@ -4,6 +4,7 @@ import {
   type SessionInfo,
   type WindowInfo,
   type DesktopLayout,
+  type ServerErrorScope,
   CLOSE_SESSION_ENDED,
   decodeOutputFrame,
 } from "../../server/protocol";
@@ -21,12 +22,14 @@ function env(key: string): string | undefined {
   return (import.meta.env as Record<string, string | undefined>)[key];
 }
 
-/** Same-origin /ws by default (Vite proxy in dev, reverse proxy in prod); override via env. */
-export function gatewayWsUrl(): string {
-  const override = env("VITE_TERMINAL_GATEWAY_WS_URL");
-  if (override) return override;
+/**
+ * A gateway WebSocket URL: `/ws` (the terminals) by default, or another gateway path such as
+ * a machine's screen. Same-origin by default (reverse proxy in prod); override via env.
+ */
+export function gatewayWsUrl(path = "/ws"): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/ws`;
+  const terminals = env("VITE_TERMINAL_GATEWAY_WS_URL") ?? `${proto}//${window.location.host}/ws`;
+  return path === "/ws" ? terminals : terminals.replace(/\/ws$/, path);
 }
 
 /** Base URL for the auth HTTP endpoints (same-origin by default). */
@@ -66,6 +69,7 @@ export class TerminalGatewayClient {
   private windowCreatedSubs = new Set<
     (session: string, windowId: string, requestId?: string) => void
   >();
+  private errorSubs = new Set<(scope: ServerErrorScope, message: string) => void>();
   private outputSubs = new Map<string, Set<OutputCb>>();
   private panes = new Map<string, AttachedPane>();
 
@@ -164,6 +168,7 @@ export class TerminalGatewayClient {
           break;
         case "error":
           console.warn(`[gateway:${msg.scope}] ${msg.message}`);
+          this.errorSubs.forEach((cb) => cb(msg.scope, msg.message));
           break;
         case "paneExit": {
           // The pane's tmux client ended while it's still mounted here — e.g. `C-b d` inside it,
@@ -211,6 +216,12 @@ export class TerminalGatewayClient {
   onWindowCreated(cb: (session: string, windowId: string, requestId?: string) => void): () => void {
     this.windowCreatedSubs.add(cb);
     return () => this.windowCreatedSubs.delete(cb);
+  }
+
+  /** The gateway refused or failed something the user asked for. */
+  onError(cb: (scope: ServerErrorScope, message: string) => void): () => void {
+    this.errorSubs.add(cb);
+    return () => this.errorSubs.delete(cb);
   }
 
   /** Subscribe a pane's xterm to its output stream. */
@@ -264,8 +275,9 @@ export class TerminalGatewayClient {
   saveLayout(session: string, layout: DesktopLayout): void {
     this.send({ type: "saveLayout", session, layout });
   }
-  newSession(): void {
-    this.send({ type: "newSession" });
+  /** A new desktop: on the host, or in the named virtual machine. */
+  newSession(machine?: string): void {
+    this.send({ type: "newSession", machine });
   }
   killSession(session: string): void {
     this.send({ type: "killSession", session });
