@@ -88,7 +88,7 @@ export function ScheduleForm({ name, schedule, onChanged }: Props) {
           <fieldset className="max-w-xs space-y-3">
             <legend className={legend}>Backups</legend>
             <Check
-              label="Back up every night at 02:00"
+              label="Back up every night"
               checked={form.backup}
               onChange={(on) => set("backup", on)}
             />
