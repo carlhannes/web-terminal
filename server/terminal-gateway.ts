@@ -504,6 +504,7 @@ function main() {
       return void res.end();
     }
     if (req.method === "POST" && url.pathname === "/auth") return void handleAuth(req, res);
+    if (req.method === "GET" && url.pathname === "/auth/me") return void handleMe(req, res);
     if (req.method === "POST" && url.pathname === "/auth/key/lookup")
       return void handleKeyLookup(req, res);
     if (req.method === "POST" && url.pathname === "/auth/key/start")
@@ -601,6 +602,15 @@ function main() {
     if (originAllowed(req.headers.origin, cfg)) return readJson(req);
     sendJson(res, 403, { error: "forbidden origin" });
     return undefined;
+  }
+
+  // Who is signed in, for pages that need the name (a passkey is made for a user).
+  function handleMe(req: http.IncomingMessage, res: http.ServerResponse) {
+    applyMockCors(req, res, cfg);
+    const sid = parseCookies(req.headers.cookie).gw_sid;
+    const conn = sid ? registry.get(sid) : undefined;
+    if (!conn) return sendJson(res, 401, { error: "not signed in" });
+    sendJson(res, 200, { user: conn.username });
   }
 
   // Which key and user a passkey is for: asked by a browser that has not used it before.
