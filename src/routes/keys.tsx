@@ -49,10 +49,13 @@ function KeysPage() {
   const [user, setUser] = useState<string | null>(null);
 
   useEffect(() => {
-    void signedInUser().then((name) => {
-      if (name) setUser(name);
-      else void navigate({ to: "/login" });
-    });
+    // Not signed in, or no gateway to ask: the sign-in page says which.
+    void signedInUser()
+      .catch(() => null)
+      .then((name) => {
+        if (name) setUser(name);
+        else void navigate({ to: "/login" });
+      });
   }, [navigate]);
 
   if (!user) return null;

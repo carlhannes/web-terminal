@@ -149,10 +149,9 @@ export function passkeyAuth(
       try {
         const session = sshSession(client);
         const request = loginRequest(username, keyBlob);
-        sign(Buffer.from(signRequest(session.sessionId, request))).then(
-          (signature) => session.send(concat(request, sshString(signature))),
-          fail,
-        );
+        sign(Buffer.from(signRequest(session.sessionId, request)))
+          .then((signature) => session.send(concat(request, sshString(signature))))
+          .catch(fail);
       } catch (err) {
         fail(err);
       }
@@ -176,58 +175,92 @@ export type PasskeyConnect = (
 ) => Promise<HostConnection>;
 
 export function createKeyLogins(connect: PasskeyConnect) {
-  const waiting = new Map<
+  // Logins that have started and not yet settled, by login id.
+  const live = new Map<
     string,
-    { sign: (signature: Uint8Array) => void; conn: Promise<HostConnection> }
+    { sign?: (signature: Uint8Array) => void; cancel: () => void; conn: Promise<HostConnection> }
   >();
-  let inProgress = 0;
+  // The login in progress for each passkey: a new one takes the place of the old one, so a
+  // prompt that was dismissed does not hold a connection to the host for a minute.
+  const current = new Map<string, string>();
 
   return {
     /**
-     * Begin a login. Resolves with what the passkey must sign; rejects with the
-     * connection's error when the host cannot be reached.
+     * Begin a login with the passkey `passkeyId`, known to be this user's with this public
+     * key. Resolves with what the passkey must sign; rejects with the connection's error when
+     * the host cannot be reached.
      */
-    start(username: string, publicKey: string): Promise<{ id: string; data: Buffer }> {
+    start(
+      passkeyId: string,
+      username: string,
+      publicKey: string,
+    ): Promise<{ id: string; data: Buffer }> {
       const keyBlob = passkeyKeyBlob(normalizePublicKeyLine(publicKey) ?? "");
       if (!keyBlob) return Promise.reject(new KeyLoginError(400, "not a passkey's public key"));
-      if (inProgress >= MAX_IN_PROGRESS)
+      live.get(current.get(passkeyId) ?? "")?.cancel();
+      if (live.size >= MAX_IN_PROGRESS)
         return Promise.reject(new KeyLoginError(429, "too many logins in progress"));
 
       return new Promise((resolve, reject) => {
         const id = crypto.randomBytes(18).toString("base64url");
         let asked = false;
-        inProgress += 1;
+        let refuse: ((err: Error) => void) | undefined;
+        let cancelled = false;
+        const entry: NonNullable<ReturnType<typeof live.get>> = {
+          conn: undefined as unknown as Promise<HostConnection>, // set just below
+          cancel: () => {
+            cancelled = true;
+            live.delete(id);
+            refuse?.(new Error("replaced by a newer login"));
+          },
+        };
         const conn = connect(
           username,
           keyBlob,
           (data) =>
-            new Promise<Uint8Array>((sign, refuse) => {
+            new Promise<Uint8Array>((sign, no) => {
               // One login, one signature: a second request is not part of it.
-              if (asked) return refuse(new Error("asked to sign twice"));
+              if (asked) return no(new Error("asked to sign twice"));
+              if (cancelled) return no(new Error("replaced by a newer login"));
               asked = true;
-              waiting.set(id, { sign, conn });
+              refuse = no;
+              entry.sign = sign;
               resolve({ id, data });
             }),
         );
+        entry.conn = conn;
+        live.set(id, entry);
+        current.set(passkeyId, id);
         conn
-          .catch((err: unknown) => {
-            if (!asked) reject(err as Error);
-          })
+          .then(
+            (c) => {
+              // The host let the user in before any signature (an empty password, say):
+              // that is not a passkey login.
+              if (asked) return;
+              c.destroy();
+              reject(new KeyLoginError(401, "the host did not ask for the passkey"));
+            },
+            (err: unknown) => {
+              if (!asked) reject(err as Error);
+            },
+          )
           .finally(() => {
-            inProgress -= 1;
-            waiting.delete(id);
+            live.delete(id);
+            if (current.get(passkeyId) === id) current.delete(passkeyId);
           });
       });
     },
 
     /** Give the passkey's answer for a started login. Resolves with the connection. */
     finish(id: string, assertion: Assertion): Promise<HostConnection> {
-      const entry = waiting.get(id);
-      if (!entry) return Promise.reject(new KeyLoginError(401, "no such login, or it timed out"));
+      const entry = live.get(id);
+      if (!entry?.sign)
+        return Promise.reject(new KeyLoginError(401, "no such login, or it timed out"));
       const signature = webauthnSignature(assertion);
       if (!signature) return Promise.reject(new KeyLoginError(400, "not a passkey's answer"));
-      waiting.delete(id);
-      entry.sign(signature);
+      const { sign } = entry;
+      entry.sign = undefined; // one answer for each login
+      sign(signature);
       return entry.conn;
     },
   };
@@ -244,8 +277,10 @@ export function authorizeKeyCommand(publicKey: string): string | null {
   const file = "~/.ssh/authorized_keys";
   return (
     `umask 077 && mkdir -p ~/.ssh && touch ${file} && ` +
-    // Compare without the comment, so the same key is not added again under another name.
-    `{ grep -qF -- '${line.split(" ").slice(0, 2).join(" ")}' ${file} || ` +
+    // Compare without the comment, so the same key is not added again under another name:
+    // a whole key at the start of a line, so not a commented-out line or part of a longer
+    // key. The key's alphabet has nothing that means more than itself to grep but ".".
+    `{ grep -q -- '^${line.split(" ").slice(0, 2).join(" ")}\\( \\|$\\)' ${file} || ` +
     // A file that does not end in a newline would glue the new line to its last one.
     `{ [ -z "$(tail -c1 ${file})" ] || echo >> ${file}; printf '%s\\n' '${line}' >> ${file}; }; }`
   );
@@ -254,16 +289,21 @@ export function authorizeKeyCommand(publicKey: string): string | null {
 /**
  * Which public key and user a passkey is for, kept by the gateway: one small file per passkey,
  * named by the hash of its id. A browser that has not used the passkey before asks here, since
- * a passkey gives out its public key only when it is made. Nothing in it is secret, and a
- * wrong entry only makes a login fail: sshd decides with the user's authorized_keys.
+ * a passkey gives out its public key only when it is made. Nothing in it is secret. sshd
+ * decides with the user's authorized_keys, but the entry says which user a passkey logs in
+ * as, so an entry is never handed to another user.
  */
 export function createPasskeyBook(dir: string) {
   const file = (id: string) =>
     path.join(dir, `${crypto.createHash("sha256").update(id).digest("hex")}.json`);
   return {
-    async remember(id: string, username: string, publicKey: string): Promise<void> {
+    /** false: that passkey is another user's already, and stays theirs. */
+    async remember(id: string, username: string, publicKey: string): Promise<boolean> {
+      const known = await this.lookup(id);
+      if (known && known.username !== username) return false;
       await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(file(id), JSON.stringify({ username, publicKey }), { mode: 0o600 });
+      return true;
     },
     async lookup(id: string): Promise<{ username: string; publicKey: string } | null> {
       try {

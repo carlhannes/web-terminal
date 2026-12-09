@@ -106,7 +106,14 @@ export class UserConnection implements HostConnection {
       client.on("error", (err) => {
         if (settled) return;
         settled = true;
+        client.destroy(); // a login that failed keeps no connection to the host open
         reject(err);
+      });
+      // The host can also just hang up during a login (sshd's LoginGraceTime), with no error.
+      client.on("close", () => {
+        if (settled) return;
+        settled = true;
+        reject(new Error("the host closed the connection during the login"));
       });
       client.connect({
         host: cfg.sshHost,

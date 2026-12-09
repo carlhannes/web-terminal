@@ -1,10 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
 import ssh2 from "ssh2";
 
-import { authorizeKeyCommand, passkeyAuth, webauthnSignature } from "./key-login";
+import {
+  authorizeKeyCommand,
+  createKeyLogins,
+  createPasskeyBook,
+  passkeyAuth,
+  webauthnSignature,
+} from "./key-login";
+import type { HostConnection } from "./ssh-connection";
 import { isLoginSignRequest, passkeyKeyBlob, passkeyPublicKeyLine } from "./ssh-key";
 
 const { Client, Server } = ssh2;
@@ -107,4 +117,31 @@ test("the passkey's login request reaches an SSH server as a signed key login", 
   assert.equal(seen.algo, "sk-ecdsa-sha2-nistp256@openssh.com");
   assert.deepEqual(seen.key, Buffer.from(keyBlob));
   assert.deepEqual(seen.signature, Buffer.from([1, 2, 3]));
+});
+
+test("a new login with a passkey ends the one before it, and a passkey stays its user's", async () => {
+  const ended: string[] = [];
+  const logins = createKeyLogins(async (username, _key, sign) => {
+    await sign(Buffer.from("to sign")).catch((err: unknown) => {
+      ended.push(String(err));
+      throw err;
+    });
+    return { username } as HostConnection;
+  });
+  const first = await logins.start("passkey-1", "ada", line);
+  const second = await logins.start("passkey-1", "ada", line);
+  assert.match(ended.join(), /replaced by a newer login/);
+  const answer = {
+    authenticatorData: Buffer.alloc(37),
+    clientDataJSON: Buffer.from('{"origin":"https://term.example.com"}'),
+  };
+  const { privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const signature = crypto.sign("sha256", Buffer.from("x"), privateKey);
+  await assert.rejects(logins.finish(first.id, { ...answer, signature }), /no such login/);
+  assert.equal((await logins.finish(second.id, { ...answer, signature })).username, "ada");
+
+  const book = createPasskeyBook(await fs.mkdtemp(path.join(os.tmpdir(), "passkeys-")));
+  assert.equal(await book.remember("passkey-1", "ada", line), true);
+  assert.equal(await book.remember("passkey-1", "mallory", line), false);
+  assert.equal((await book.lookup("passkey-1"))?.username, "ada");
 });

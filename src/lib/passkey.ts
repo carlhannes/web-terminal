@@ -11,27 +11,24 @@ import { gatewayHttpBase } from "./terminal-gateway";
 
 /** WebAuthn needs HTTPS (or localhost) and a host name: not an IP address, not a certificate warning. */
 export function passkeysAvailable(): boolean {
-  return typeof window !== "undefined" && window.isSecureContext && "PublicKeyCredential" in window;
+  if (typeof window === "undefined" || !window.isSecureContext) return false;
+  const host = window.location.hostname;
+  const isAddress = /^[\d.]+$/.test(host) || host.includes(":");
+  return "PublicKeyCredential" in window && !isAddress;
 }
 
 /** A failure with words for the person. */
 export class PasskeyError extends Error {}
 
-// The passkey this browser used last: its id, user and public key. A passkey gives its public
-// key only when it is made, so a browser that has none of this asks the gateway by the id.
-const REMEMBERED = "web-terminal.passkey";
-interface Remembered {
-  id: string;
-  username: string;
-  publicKey: string;
-}
-
-function remembered(): Remembered | null {
+// The id of the passkey this browser used last, so that signing in asks for it once. Without
+// it there is one more prompt first, to learn which passkey the person has.
+const REMEMBERED = "web-terminal.passkey-id";
+const forget = () => localStorage.removeItem(REMEMBERED);
+function remember(id: string) {
   try {
-    const v = JSON.parse(localStorage.getItem(REMEMBERED) ?? "null") as Partial<Remembered> | null;
-    return v?.id && v.username && v.publicKey ? (v as Remembered) : null;
+    localStorage.setItem(REMEMBERED, id);
   } catch {
-    return null;
+    // Storage that is full or off costs one prompt more next time, nothing else.
   }
 }
 
@@ -85,6 +82,7 @@ export async function authorizeKey(publicKey: string, passkeyId?: string): Promi
   const res = await call("POST", "/auth/keys", { publicKey, passkeyId });
   if (res.status === 400) throw new PasskeyError("That is not a public key line.");
   if (res.status === 401) throw new PasskeyError("You are signed out. Sign in and try again.");
+  if (res.status === 409) throw new PasskeyError("That passkey is set up for another user here.");
   if (!res.ok) throw new PasskeyError(`The host did not save the key: ${res.json.error ?? ""}`);
 }
 
@@ -134,54 +132,50 @@ export async function createPasskey(username: string, name: string): Promise<voi
   const publicKey = point && passkeyPublicKeyLine(point, window.location.hostname, name);
   if (!publicKey) throw new PasskeyError("That passkey is of a kind the host cannot check.");
   await authorizeKey(publicKey, credential.id);
-  localStorage.setItem(REMEMBERED, JSON.stringify({ id: credential.id, username, publicKey }));
+  remember(credential.id);
 }
 
 /** Sign in with a passkey. Resolves when the gateway has set the session cookie. */
 export async function signInWithPasskey(): Promise<void> {
-  let known = remembered();
-  if (!known) {
-    // First time in this browser: one prompt to learn which passkey, then the gateway's book.
-    const { id } = await ask(crypto.getRandomValues(new Uint8Array(32)));
-    const found = await call("POST", "/auth/key/lookup", { id });
-    if (found.status === 429) throw new PasskeyError("Too many attempts. Wait and try again.");
-    if (!found.ok || !found.json.username || !found.json.publicKey)
-      throw new PasskeyError(
-        "That passkey is not set up here. Sign in with your password and add it under keys.",
-      );
-    known = { id, username: found.json.username, publicKey: found.json.publicKey };
-  }
+  // First time in this browser: one prompt to learn which passkey, signing nothing of use.
+  const id =
+    localStorage.getItem(REMEMBERED) ?? (await ask(crypto.getRandomValues(new Uint8Array(32)))).id;
 
-  const started = await call("POST", "/auth/key/start", {
-    username: known.username,
-    publicKey: known.publicKey,
-  });
-  if (started.status === 429) throw new PasskeyError("Too many attempts. Wait and try again.");
+  // The gateway knows whose passkey that is, and starts that user's login on the host.
+  const started = await call("POST", "/auth/key/start", { passkey: id });
+  if (started.status === 404) {
+    forget();
+    throw new PasskeyError(
+      "That passkey is not set up here. Sign in with your password and add it under keys.",
+    );
+  }
+  if (started.status === 429) throw new PasskeyError("Too many logins at once. Try again soon.");
   if (started.status === 502) throw new PasskeyError("Can't reach the SSH host.");
+  const { username, publicKey } = started.json;
   const data = fromBase64(started.json.data ?? "");
-  if (!started.ok || !started.json.id || !data)
+  if (!started.ok || !started.json.id || !data || !username || !publicKey)
     throw new PasskeyError("The login could not be started.");
-  // Sign only what this is: a login of this user with this passkey.
-  if (!isLoginSignRequest(data, known.username, known.publicKey))
+  // Sign only what this is: a login with this passkey, as the user the gateway named.
+  if (!isLoginSignRequest(data, username, publicKey))
     throw new PasskeyError(
       "The gateway asked for something that is not a login. Nothing was signed.",
     );
 
-  const { response } = await ask(data, known.id);
+  // Whatever goes wrong from here, ask afresh next time: the passkey may be gone from this
+  // device, or the person may want another one.
+  forget();
+  const { response } = await ask(data, id);
   const finished = await call("POST", "/auth/key/finish", {
     id: started.json.id,
     authenticatorData: b64(response.authenticatorData),
     clientDataJSON: b64(response.clientDataJSON),
     signature: b64(response.signature),
   });
-  if (!finished.ok) {
-    // The host no longer has this key, or the book changed: ask afresh next time.
-    localStorage.removeItem(REMEMBERED);
+  if (!finished.ok)
     throw new PasskeyError(
       finished.json.reason === "bad-credentials"
         ? "The host did not accept that passkey. Is its key still in your authorized_keys?"
         : "The login did not finish (it may have taken too long). Try again.",
     );
-  }
-  localStorage.setItem(REMEMBERED, JSON.stringify(known));
+  remember(id);
 }

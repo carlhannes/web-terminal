@@ -505,8 +505,6 @@ function main() {
     }
     if (req.method === "POST" && url.pathname === "/auth") return void handleAuth(req, res);
     if (req.method === "GET" && url.pathname === "/auth/me") return void handleMe(req, res);
-    if (req.method === "POST" && url.pathname === "/auth/key/lookup")
-      return void handleKeyLookup(req, res);
     if (req.method === "POST" && url.pathname === "/auth/key/start")
       return void handleKeyStart(req, res);
     if (req.method === "POST" && url.pathname === "/auth/key/finish")
@@ -613,32 +611,19 @@ function main() {
     sendJson(res, 200, { user: conn.username });
   }
 
-  // Which key and user a passkey is for: asked by a browser that has not used it before.
-  async function handleKeyLookup(req: http.IncomingMessage, res: http.ServerResponse) {
-    const body = await fromAllowedOrigin(req, res);
-    if (!body) return;
-    if (!rateLimiter.allow(`${req.socket.remoteAddress ?? "?"}|passkey-lookup`))
-      return sendJson(res, 429, { error: "too many attempts" });
-    const entry = await passkeyBook.lookup(str(body.id));
-    if (!entry) return sendJson(res, 404, { error: "this passkey is not set up here" });
-    sendJson(res, 200, entry);
-  }
-
+  // Start a login with a passkey this gateway knows (the book says whose it is and with
+  // which key). An unknown id costs nothing: no connection to the host is made for it.
   async function handleKeyStart(req: http.IncomingMessage, res: http.ServerResponse) {
     const body = await fromAllowedOrigin(req, res);
     if (!body) return;
-    const username = str(body.username);
-    const publicKey = str(body.publicKey);
-    if (!username || !publicKey) return sendJson(res, 400, { error: "missing credentials" });
-
-    const ip = req.socket.remoteAddress ?? "?";
-    if (!rateLimiter.allow(`${ip}|${username}`))
-      return sendJson(res, 429, { error: "too many attempts" });
+    const passkey = str(body.passkey);
+    const entry = passkey && (await passkeyBook.lookup(passkey));
+    if (!entry) return sendJson(res, 404, { error: "this passkey is not set up here" });
     try {
-      const { id, data } = await keyLogins.start(username, publicKey);
-      sendJson(res, 200, { id, data: data.toString("base64") });
+      const { id, data } = await keyLogins.start(passkey, entry.username, entry.publicKey);
+      sendJson(res, 200, { id, data: data.toString("base64"), ...entry });
     } catch (err) {
-      authFailed(res, err, username, ip);
+      authFailed(res, err, entry.username, req.socket.remoteAddress ?? "?");
     }
   }
 
@@ -673,10 +658,12 @@ function main() {
     if (passkeyId && !passkeyKeyBlob(publicKey))
       return sendJson(res, 400, { error: "not a passkey's public key" });
     try {
+      // The book first: a passkey that is another user's is not added to this one's keys.
+      if (passkeyId && !(await passkeyBook.remember(passkeyId, conn.username, publicKey)))
+        return sendJson(res, 409, { error: "that passkey is set up for another user" });
       const done = cfg.mockSsh ? { code: 0, stderr: "" } : await conn.exec(command);
       if (done.code !== 0)
         return sendJson(res, 500, { error: done.stderr.trim() || "could not save the key" });
-      if (passkeyId) await passkeyBook.remember(passkeyId, conn.username, publicKey);
       log.info("key authorized", { user: conn.username, passkey: Boolean(passkeyId) });
       sendJson(res, 200, { ok: true });
     } catch (err) {

@@ -28,19 +28,26 @@ on. sshd checks it, as it checks any key:
   the line ends that passkey's access. The gateway cannot let anyone in that sshd would not.
 - The private key stays in the passkey (a phone, a computer, a password manager). The gateway
   starts the SSH login, gives the browser the login request to sign, and passes the answer to
-  sshd. It never holds a key, and the page signs nothing but a login of that user with that
-  passkey.
+  sshd. It never holds a key, and the page gives the passkey nothing to sign but a login of that
+  user with that passkey (and, the first time in a browser, random bytes, to learn which
+  passkey the person has).
 - The gateway keeps one small file per passkey (in `passkeys/` beside the layouts) that says
-  which user and public key a passkey id is for, so that a browser that has not used the
-  passkey before can find them. Nothing in it is secret. Whoever knows a passkey's id can read
-  that user's name and public key from the gateway.
+  which user and public key a passkey id is for: a passkey gives out its public key only when
+  it is made. Nothing in it is secret: whoever knows a passkey's id can read that user's name
+  and public key from the gateway. An entry is written when a signed-in user makes the
+  passkey, and is never handed to another user. Without the entry (a lost data folder) the
+  passkey has to be made again.
 - Adding a key (a passkey's, or a pasted public key for plain `ssh`) is a write to the user's
   `authorized_keys`, made over their own session. It needs the session cookie and, in
   production mode, an allowed `Origin`. The pasted line is checked against a strict pattern
   before it becomes part of the command.
 - A login that has started holds an unauthenticated connection to sshd until the person has
   answered their passkey, at most a minute, and at most six at once for all users together
-  (sshd starts refusing new connections at ten by default, `MaxStartups`).
+  (sshd starts refusing new connections at ten by default, `MaxStartups`). A login starts
+  only for a passkey the gateway knows, and a new login with a passkey ends the one before it,
+  so holding those six takes six known passkeys. A passkey's id is not secret, though: whoever
+  has collected several can keep others from signing in with a passkey for as long as they
+  keep at it. Password login is not affected.
 - Passkeys need HTTPS on a host name (or `localhost`). A passkey made for one host name does
   not work on another.
 - sshd asks for the passkey's "user present" by default. To also require its PIN or biometric

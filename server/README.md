@@ -120,7 +120,7 @@ one-command systemd installer, see [`deploy/README.md`](../deploy/README.md).
 
 The idea is at the top of `ssh-key.ts`, the wire formats the browser and the gateway share.
 `key-login.ts` is the gateway's half: the two-step login (`/auth/key/start`, then
-`/auth/key/finish`), the book of passkeys (`/auth/key/lookup`) and the command that adds a
+`/auth/key/finish`), the book that says whose each passkey is, and the command that adds a
 key to `authorized_keys` (`/auth/keys`). The browser's half is `src/lib/passkey.ts`, used by
 the sign-in page and the keys page.
 
