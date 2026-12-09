@@ -94,6 +94,9 @@ function Extras({ machine: m, onChanged }: Props) {
             </p>
             {known?.includes(key) ? (
               <span className="text-muted-foreground">Installed</span>
+            ) : key === GPU_DRIVER_EXTRA && m.gpus.length === 0 ? (
+              // Without a GPU in the machine the driver's install fails.
+              <span className="text-muted-foreground">Add a GPU first, below</span>
             ) : (
               <Button
                 busy={pending === key}
