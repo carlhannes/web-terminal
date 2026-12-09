@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Box, Plus, X, LogOut, Pencil } from "lucide-react";
+import { Box, ExternalLink, Monitor, Plus, X, LogOut, Pencil } from "lucide-react";
 
 // Correlation id for newWindow requests. NOT crypto.randomUUID(): that is
 // secure-context-only and is undefined over plain http://<LAN-IP>, which silently
@@ -22,6 +22,9 @@ import { MobileKeyBar } from "@/components/terminal/MobileKeyBar";
 import { MobilePaneSwitcher } from "@/components/terminal/MobilePaneSwitcher";
 import { WorkspaceRail } from "@/components/terminal/WorkspaceRail";
 import { MachineDown } from "@/components/terminal/MachineDown";
+import { WorkspacesContext } from "@/components/terminal/workspaces-context";
+import { MachineScreen } from "@/components/machines/MachineScreen";
+import { Menu } from "@/components/ui/Menu";
 import { colorForWorkspace } from "@/components/terminal/workspace-colors";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Notice } from "@/components/ui/Notice";
@@ -67,6 +70,10 @@ function tabLabel(
   return (cwd && basename(cwd)) || "Terminal";
 }
 
+/** A screen's tab id beside the terminals' ("tab-…"). */
+const screenTab = (screen: string) => `screen:${screen}`;
+const screenLabel = (screen: string) => (screen === "console" ? "Console" : `Screen ${screen}`);
+
 interface Props {
   /**
    * Another page of the app (the machines), shown in place of the terminals. The terminals
@@ -110,6 +117,10 @@ export function Workspaces({ page }: Props) {
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const prevSessionNames = useRef<string[]>([]);
   const wantNewest = useRef(false);
+  // A machine's terminals or console were asked for from its page; a workspace is on its way.
+  const pendingOpen = useRef<{ machine: string; console: boolean } | null>(null);
+  // A screen to open as soon as its workspace's layout is there.
+  const pendingScreen = useRef<{ session: string; screen: string } | null>(null);
   // Which tmux session each workspace name stood for, to notice when a name is used again.
   const knownSessions = useRef(new Map<string, string>());
 
@@ -193,6 +204,9 @@ export function Workspaces({ page }: Props) {
         setActiveSession(added);
         wantNewest.current = false;
         setAdding(false);
+        if (pendingOpen.current?.console)
+          pendingScreen.current = { session: added, screen: "console" };
+        pendingOpen.current = null;
       }
     }
     prevSessionNames.current = names;
@@ -202,6 +216,15 @@ export function Workspaces({ page }: Props) {
       setActiveSession(null);
     }
   }, [sessions]);
+
+  // A screen asked for before its workspace's layout was loaded: open it once it is.
+  useEffect(() => {
+    const want = pendingScreen.current;
+    if (want && layouts[want.session]) {
+      pendingScreen.current = null;
+      openScreen(want.session, want.screen);
+    }
+  });
 
   // Load layout for the active workspace once.
   useEffect(() => {
@@ -257,7 +280,12 @@ export function Workspaces({ page }: Props) {
   const zoomByWindowId = activeLayout?.windowZooms ?? {};
   const tabs = activeLayout?.tabs ?? [];
   const activeTabId = activeSession ? activeTabBySession[activeSession] : undefined;
+  // The machine's screens open as tabs after the terminals (only in a workspace in a machine).
+  const screens = activeWorkspace?.machine ? (activeLayout?.screens ?? []) : [];
+  const activeScreen = screens.find((id) => screenTab(id) === activeTabId);
+  // The terminal tab in front, or the one that was when a screen took the front.
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const terminalsShown = page === undefined && activeScreen === undefined;
 
   // Mobile flattens the split tree to a single full-screen pane (the active leaf) plus a
   // switcher; the tree itself is never mutated, so the workspace split survives.
@@ -290,6 +318,38 @@ export function Workspaces({ page }: Props) {
   }
   function selectTab(tabId: string) {
     if (activeSession) setActiveTabBySession((p) => ({ ...p, [activeSession]: tabId }));
+  }
+  function openScreen(session: string, screen: string) {
+    setLayouts((p) => {
+      const cur = p[session];
+      if (!cur || cur.screens?.includes(screen)) return p;
+      return { ...p, [session]: { ...cur, screens: [...(cur.screens ?? []), screen] } };
+    });
+    setActiveTabBySession((p) => ({ ...p, [session]: screenTab(screen) }));
+  }
+  function closeScreen(screen: string) {
+    if (!activeSession) return;
+    setLayouts((p) => {
+      const cur = p[activeSession];
+      if (!cur) return p;
+      return {
+        ...p,
+        [activeSession]: { ...cur, screens: cur.screens?.filter((s) => s !== screen) },
+      };
+    });
+    if (activeScreen === screen) selectTab(tabs[0]?.id ?? "");
+  }
+  function openMachine(machine: string, what: "terminal" | "console") {
+    void navigate({ to: "/app" });
+    const there = sessions.find((s) => s.machine === machine);
+    if (!there) {
+      pendingOpen.current = { machine, console: what === "console" };
+      return addWorkspace(machine);
+    }
+    setActiveSession(there.name);
+    if (what === "console") pendingScreen.current = { session: there.name, screen: "console" };
+    else if (layouts[there.name]?.tabs[0])
+      setActiveTabBySession((p) => ({ ...p, [there.name]: layouts[there.name].tabs[0].id }));
   }
   function addTab() {
     if (!activeSession) return;
@@ -423,7 +483,7 @@ export function Workspaces({ page }: Props) {
                 </Link>
               )}
               {tabs.map((t, i) => {
-                const isActive = t.id === activeTab?.id;
+                const isActive = t.id === activeTab?.id && activeScreen === undefined;
                 const editing = editingTabId === t.id;
                 const label = tabLabel(
                   t,
@@ -498,16 +558,81 @@ export function Workspaces({ page }: Props) {
                   </div>
                 );
               })}
-              <button
-                type="button"
-                onClick={addTab}
-                disabled={!activeSession}
-                className="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-black/70 hover:bg-black/10 hover:text-black disabled:opacity-40"
-                aria-label="New tab"
-                title="New tab"
-              >
-                <Plus size={14} />
-              </button>
+              {screens.map((id) => {
+                const isActive = id === activeScreen;
+                return (
+                  <div
+                    key={id}
+                    className={`group relative flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-t-md px-3 text-xs transition-colors ${
+                      isActive
+                        ? "text-foreground"
+                        : "bg-card/40 text-muted-foreground hover:bg-card/70 hover:text-foreground"
+                    }`}
+                    style={
+                      isActive ? { backgroundColor: "#0a0a0a", marginBottom: "-1px" } : undefined
+                    }
+                  >
+                    <button
+                      type="button"
+                      aria-current={isActive || undefined}
+                      onClick={() => selectTab(screenTab(id))}
+                      className="flex cursor-pointer items-center gap-1.5 after:absolute after:inset-0 after:content-['']"
+                    >
+                      <Monitor size={12} aria-hidden /> {screenLabel(id)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => closeScreen(id)}
+                      className={`touch-visible relative z-10 rounded p-0.5 hover:bg-muted focus-visible:opacity-100 group-hover:opacity-100 ${isActive ? "" : "opacity-0"}`}
+                      aria-label={`Close tab ${screenLabel(id)}`}
+                      title="Close the tab. The machine and its screen go on."
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                );
+              })}
+              {activeWorkspace?.machine && machines ? (
+                // In a machine: a terminal, or one of the machine's screens.
+                <Menu
+                  label="New tab"
+                  title="New tab"
+                  buttonClassName="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-black/70 hover:bg-black/10 hover:text-black"
+                  items={[
+                    {
+                      label: "Terminal",
+                      hint: `A shell in ${activeWorkspace.machine}`,
+                      onSelect: addTab,
+                    },
+                    machineHere?.display
+                      ? {
+                          label: "Console",
+                          hint: screens.includes("console")
+                            ? "Already open: go to it"
+                            : "The machine's own screen",
+                          onSelect: () => activeSession && openScreen(activeSession, "console"),
+                        }
+                      : {
+                          label: "Console",
+                          hint: "This machine has no screen. Its settings can give it one while it is stopped.",
+                          disabled: true,
+                        },
+                  ]}
+                >
+                  <Plus size={14} />
+                </Menu>
+              ) : (
+                <button
+                  type="button"
+                  onClick={addTab}
+                  disabled={!activeSession}
+                  className="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-black/70 hover:bg-black/10 hover:text-black disabled:opacity-40"
+                  aria-label="New tab"
+                  title="New tab"
+                >
+                  <Plus size={14} />
+                </button>
+              )}
               <div className="ml-auto flex items-center gap-2 pr-1">
                 {connecting && (
                   <span role="status" className="text-[11px] text-black/70">
@@ -537,6 +662,27 @@ export function Workspaces({ page }: Props) {
                   {problem}
                 </Notice>
               )}
+              {activeScreen && activeWorkspace?.machine && page === undefined && (
+                // Mounted only while it is in front: a hidden screen would go on streaming.
+                <div className="absolute inset-0 z-10">
+                  <MachineScreen
+                    key={`${activeSession}:${activeScreen}`}
+                    name={activeWorkspace.machine}
+                    trail={
+                      <a
+                        href={`/machines/${activeWorkspace.machine}/screen`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Open in a browser tab of its own"
+                        aria-label="Open in a browser tab of its own"
+                        className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        <ExternalLink size={14} aria-hidden />
+                      </a>
+                    }
+                  />
+                </div>
+              )}
               {activeTab && activeLeaf ? (
                 isMobile ? (
                   // Mobile: ignore the split layout — show only the active leaf full-screen.
@@ -546,7 +692,7 @@ export function Workspaces({ page }: Props) {
                     session={activeSession as string}
                     windowId={activeLeaf}
                     active
-                    visible={page === undefined}
+                    visible={terminalsShown}
                     status={status}
                     zoom={zoomByWindowId[activeLeaf] ?? 1}
                     onFocus={() => setFocusedWindowId(activeLeaf)}
@@ -557,7 +703,7 @@ export function Workspaces({ page }: Props) {
                   // they keep their box size — xterm/FitAddon stay correctly sized, so switching
                   // back needs no re-attach and no tmux resize, hence no redraw flash.
                   tabs.map((tab) => {
-                    const tabVisible = tab.id === activeTab.id && page === undefined;
+                    const tabVisible = tab.id === activeTab.id && terminalsShown;
                     // Focused pane WITHIN this tab: the global focus only counts if it belongs to
                     // this tab; otherwise fall back to the tab's own remembered active window so the
                     // visible tab always has a pane to highlight + focus on switch.
@@ -599,7 +745,7 @@ export function Workspaces({ page }: Props) {
             </div>
 
             {/* Mobile bottom stack: pane switcher (only when split) + accessory key bar. */}
-            {isMobile && leaves.length > 1 && (
+            {isMobile && !activeScreen && leaves.length > 1 && (
               <MobilePaneSwitcher
                 leaves={leaves}
                 activeLeaf={activeLeaf}
@@ -607,7 +753,7 @@ export function Workspaces({ page }: Props) {
                 onClose={closePane}
               />
             )}
-            {isMobile && (
+            {isMobile && !activeScreen && (
               <MobileKeyBar
                 onKey={sendKey}
                 zoom={activeLeaf ? (zoomByWindowId[activeLeaf] ?? 1) : 1}
@@ -631,7 +777,11 @@ export function Workspaces({ page }: Props) {
                 />
               </div>
               <main className="min-h-0 flex-1 overflow-y-auto">
-                <div className="mx-auto max-w-5xl px-4 py-6">{page}</div>
+                <div className="mx-auto max-w-5xl px-4 py-6">
+                  <WorkspacesContext.Provider value={{ sessions, openMachine }}>
+                    {page}
+                  </WorkspacesContext.Provider>
+                </div>
               </main>
             </div>
           )}

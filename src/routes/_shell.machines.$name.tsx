@@ -5,6 +5,7 @@ import { Backups } from "@/components/machines/Backups";
 import { DeleteMachine } from "@/components/machines/DeleteMachine";
 import { NoVmApi } from "@/components/machines/NoVmApi";
 import { PowerControls } from "@/components/machines/PowerControls";
+import { WorkRow } from "@/components/machines/WorkRow";
 import { ScheduleForm } from "@/components/machines/ScheduleForm";
 import { Settings } from "@/components/machines/Settings";
 import { Snapshots } from "@/components/machines/Snapshots";
@@ -71,6 +72,7 @@ function MachineView({ name }: { name: string }) {
         </p>
       </div>
       <PowerControls machine={m} onChanged={machine.reload} />
+      <WorkRow machine={m} />
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
         <Fact label="CPUs">{m.cpus}</Fact>
         <Fact label="Memory">{formatBytes(m.memory)}</Fact>

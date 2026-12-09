@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { ExternalLink } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
@@ -50,17 +49,6 @@ export function PowerControls({ machine: m, onChanged }: Props) {
           >
             Force stop…
           </Button>
-        )}
-        {m.display && m.state === "running" && (
-          <a
-            href={`/machines/${m.name}/screen`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-9 items-center gap-1.5 px-1 text-sm font-medium underline underline-offset-4"
-          >
-            Open screen <ExternalLink size={14} aria-hidden />
-            <span className="sr-only">(opens in a new tab)</span>
-          </a>
         )}
         <span role="status" className="text-sm text-muted-foreground">
           {rebooted && `${m.name} was asked to reboot.`}

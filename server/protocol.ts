@@ -58,6 +58,14 @@ export const WorkspaceLayoutSchema = z.object({
   tabs: z.array(LayoutTabSchema),
   /** Per-window zoom factor (1 = 100%); windowId -> zoom. Optional/back-compat. */
   windowZooms: z.record(z.string(), z.number()).optional(),
+  /**
+   * The machine's screens open as tabs after the terminals, in a workspace in a machine: their
+   * ids ("console" is the machine's own screen). Web-only, like the rest of the layout.
+   */
+  screens: z
+    .array(z.string().regex(/^[a-z0-9-]{1,32}$/))
+    .max(16)
+    .optional(),
 });
 export type WorkspaceLayout = z.infer<typeof WorkspaceLayoutSchema>;
 
@@ -128,7 +136,12 @@ export function reconcileLayout(
     if (kept.length) windowZooms = Object.fromEntries(kept);
   }
 
-  return { order: saved?.order ?? order, tabs, ...(windowZooms ? { windowZooms } : {}) };
+  return {
+    order: saved?.order ?? order,
+    tabs,
+    ...(windowZooms ? { windowZooms } : {}),
+    ...(saved?.screens?.length ? { screens: saved.screens } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------

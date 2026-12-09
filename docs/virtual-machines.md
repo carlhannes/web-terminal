@@ -6,7 +6,10 @@ web-terminal is a terminal first. On a host that offers a **VM API**, it also le
   snapshots, backups and their schedule);
 - open a **workspace in a machine**: the "new workspace" button asks where, and every tab and
   split of that workspace is a login in the machine;
-- see a machine's **screen** in a browser tab.
+- see a machine's **console** (its screen) as a tab beside its terminals: the tab bar's "+"
+  in a workspace in a machine offers a terminal or the console, and the machine's page opens
+  either. The console can also go to a browser tab of its own (`/machines/<name>/screen`), the
+  only way for a machine made by another tool.
 
 Nothing is configured to turn this on. The gateway looks for the API as each user: a host
 without it (or a user without the rights) simply gets the plain terminal, and the pages and
@@ -21,7 +24,7 @@ Everything goes through the signed-in user's own SSH connection.
 | Is there a VM API for this user? | The gateway reads the API's token file as the user (`VM_API_TOKEN_FILE`, default `/home/vms/api-token`). Readable means yes. The host decides who that is with the file's permissions. |
 | `GET/POST/DELETE /vm/<path>` | Passed to `http://127.0.0.1:<VM_API_PORT>/<path>` on the host (default 8686) through an SSH port forward, with `Authorization: Bearer <token>`. The answer's status and JSON body come back unchanged, with one exception: the API's 401 (the gateway's token was refused) is answered as 502, since 401 means "signed out" to the browser. A read (`GET`) that gets no answer in 30 seconds fails with 502; changes have no time limit, since creating or backing up a machine takes minutes. A request whose browser has left is dropped. The token stays in the gateway's memory. |
 | A workspace in a machine | An ordinary tmux session on the host whose windows run `vm ssh <machine>` (the session's `default-command`), again while it ends with status 255 (no connection): the terminal then stays, says so and offers to try again, so a machine that stops does not take the workspace and its layout with it. Ownership, limits and layouts work as for any workspace, and the machine's login key never leaves the host. |
-| `ws /vnc/<machine>` | The machine's VNC stream. The gateway asks the API for the machine's VNC port and forwards to it on the host's loopback. The browser names only the machine. |
+| `ws /vnc/<machine>` | The machine's VNC stream, drawn by noVNC (`src/components/machines/MachineScreen.tsx`), which connects only while its tab is in front. Which screen tabs a workspace has open is saved with its layout (`screens`). The gateway asks the API for the machine's VNC port and forwards to it on the host's loopback. The browser names only the machine. |
 
 Code: `server/vm-proxy.ts`, `server/vnc-bridge.ts`, `tmux.newSession` in `server/tmux.ts`;
 pages in `src/routes/_shell.machines.*`, shown inside the app's frame. For development, `MOCK_SSH=1` includes a fake API
