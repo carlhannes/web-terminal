@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as KeysRouteImport } from './routes/keys'
 import { Route as ShellRouteImport } from './routes/_shell'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ShellAppRouteImport } from './routes/_shell.app'
@@ -20,6 +21,11 @@ import { Route as ShellMachinesNameRouteImport } from './routes/_shell.machines.
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KeysRoute = KeysRouteImport.update({
+  id: '/keys',
+  path: '/keys',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShellRoute = ShellRouteImport.update({
@@ -54,6 +60,7 @@ const ShellMachinesNameRoute = ShellMachinesNameRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/keys': typeof KeysRoute
   '/login': typeof LoginRoute
   '/app': typeof ShellAppRoute
   '/machines/$name': typeof ShellMachinesNameRoute
@@ -62,6 +69,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/keys': typeof KeysRoute
   '/login': typeof LoginRoute
   '/app': typeof ShellAppRoute
   '/machines/$name': typeof ShellMachinesNameRoute
@@ -72,6 +80,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_shell': typeof ShellRouteWithChildren
+  '/keys': typeof KeysRoute
   '/login': typeof LoginRoute
   '/_shell/app': typeof ShellAppRoute
   '/_shell/machines/$name': typeof ShellMachinesNameRoute
@@ -82,6 +91,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/keys'
     | '/login'
     | '/app'
     | '/machines/$name'
@@ -90,6 +100,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/keys'
     | '/login'
     | '/app'
     | '/machines/$name'
@@ -99,6 +110,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_shell'
+    | '/keys'
     | '/login'
     | '/_shell/app'
     | '/_shell/machines/$name'
@@ -109,6 +121,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ShellRoute: typeof ShellRouteWithChildren
+  KeysRoute: typeof KeysRoute
   LoginRoute: typeof LoginRoute
   MachinesNameScreenRoute: typeof MachinesNameScreenRoute
 }
@@ -120,6 +133,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/keys': {
+      id: '/keys'
+      path: '/keys'
+      fullPath: '/keys'
+      preLoaderRoute: typeof KeysRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_shell': {
@@ -184,6 +204,7 @@ const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ShellRoute: ShellRouteWithChildren,
+  KeysRoute: KeysRoute,
   LoginRoute: LoginRoute,
   MachinesNameScreenRoute: MachinesNameScreenRoute,
 }

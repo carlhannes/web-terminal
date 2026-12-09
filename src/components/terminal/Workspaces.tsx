@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Box, ExternalLink, Monitor, Plus, X, LogOut, Pencil } from "lucide-react";
+import { Box, ExternalLink, KeyRound, Monitor, Plus, X, LogOut, Pencil } from "lucide-react";
 
 // Correlation id for newWindow requests. NOT crypto.randomUUID(): that is
 // secure-context-only and is undefined over plain http://<LAN-IP>, which silently
@@ -690,6 +690,7 @@ export function Workspaces({ page }: Props) {
                     {status}…
                   </span>
                 )}
+                <Keys className="text-black/70 hover:bg-black/10 hover:text-black" />
                 <SignOut
                   onClick={logout}
                   className="text-black/70 hover:bg-black/10 hover:text-black"
@@ -830,9 +831,10 @@ export function Workspaces({ page }: Props) {
                 >
                   <Box size={14} aria-hidden /> Machines
                 </Link>
+                <Keys className="ml-auto text-muted-foreground hover:bg-accent hover:text-foreground" />
                 <SignOut
                   onClick={logout}
-                  className="ml-auto text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="text-muted-foreground hover:bg-accent hover:text-foreground"
                 />
               </div>
               <main className="min-h-0 flex-1 overflow-y-auto">
@@ -903,6 +905,20 @@ export function Workspaces({ page }: Props) {
         </>
       )}
     </div>
+  );
+}
+
+/** The keys page (a passkey to sign in with, SSH keys): words on a wide bar, the icon alone on a narrow one. */
+function Keys({ className }: { className: string }) {
+  return (
+    <Link
+      to="/keys"
+      aria-label="Keys"
+      title="Passkeys and SSH keys"
+      className={`flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs ${className}`}
+    >
+      <KeyRound size={12} aria-hidden /> <span className="max-sm:hidden">Keys</span>
+    </Link>
   );
 }
 

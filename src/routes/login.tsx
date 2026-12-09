@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
-import { TerminalSquare } from "lucide-react";
+import { KeyRound, TerminalSquare } from "lucide-react";
 
+import { PasskeyError, passkeysAvailable, signInWithPasskey } from "@/lib/passkey";
 import { gatewayHttpBase } from "@/lib/terminal-gateway";
 
 export const Route = createFileRoute("/login")({
@@ -58,6 +59,18 @@ function LoginPage() {
     }
   }
 
+  async function onPasskey() {
+    setLoading(true);
+    setError(null);
+    try {
+      await signInWithPasskey();
+      void navigate({ to: "/app" });
+    } catch (err) {
+      setError(err instanceof PasskeyError ? err.message : "The passkey sign-in did not work.");
+      setLoading(false);
+    }
+  }
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <form
@@ -100,6 +113,16 @@ function LoginPage() {
         >
           {loading ? "Connecting…" : "Connect"}
         </button>
+        {passkeysAvailable() && (
+          <button
+            type="button"
+            onClick={onPasskey}
+            disabled={loading}
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-md border border-input px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+          >
+            <KeyRound size={14} /> Sign in with a passkey
+          </button>
+        )}
         <p className="mt-3 text-center text-[11px] text-muted-foreground">
           Connects over SSH to the configured host; your terminals persist via tmux. Sessions are
           in-memory — after a server reboot you sign in again.

@@ -34,7 +34,9 @@ deploy/run-local.sh                 # builds + starts the stack; gateway SSHes i
 deploy/run-local.sh down            # tear it down
 ```
 
-The target host must run `sshd`, have `tmux` installed, and allow **password** auth.
+The target host must run `sshd`, have `tmux` installed, and allow **password** auth. Once
+signed in, a user can make a **passkey** on the keys page and sign in with that from then on
+(over HTTPS on a host name; see [SECURITY.md](SECURITY.md#passkey-login)).
 The script serves loopback over plain HTTP and the LAN over **HTTPS** with a self-signed
 cert (generated on first start; browsers warn once). Other machines use
 `https://<host-ip>:8443`. Full details + the systemd boot installer in
