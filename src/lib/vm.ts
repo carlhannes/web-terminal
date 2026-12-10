@@ -33,8 +33,13 @@ export interface Machine {
   autostart: boolean;
   /** Made by the host's `vm` tool. Others can be started and stopped, but not changed. */
   ours: boolean;
-  /** PCI addresses of the GPU slices it has. */
+  /** PCI addresses of the GPU slices it has now (a stopped machine may name old ones, or none). */
   gpus: string[];
+  /**
+   * The GPU slices it wants, in GiB each: given when it starts, out of the room the running machines
+   * leave; a stopped machine holds none. null: not known (not made by vm, or not kept yet).
+   */
+  gpus_wanted?: number[] | null;
   /** null: no screen. port null: it has one, but is not running. */
   display: { port: number | null } | null;
   schedule?: Schedule;
@@ -96,9 +101,10 @@ export interface BackupPoint {
 }
 
 export interface Gpus {
-  /** GiB free per card (PCI address). */
+  /** GiB free per card (PCI address), counting only the running machines. */
   free_gib: Record<string, number>;
-  listing: string;
+  /** Per card: what is free, and the one slice size it takes while some machine uses it. */
+  cards?: { card: string; free_gib: number; only_gib: number | null }[];
 }
 
 export class VmError extends Error {

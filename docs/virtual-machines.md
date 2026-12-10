@@ -61,7 +61,7 @@ web-terminal does not ship the API. It expects this contract (the fake in
 | `GET /opts`, `POST /machines/NAME/opts` | the extras: `{ key: description }`; install one (`opt`) in a running machine, which answers when it is done (minutes). A machine's `opts` lists what it got (`null`: not known). An extra named `nvidia`, when the host has one, is taken to be the driver for GPU slices: a machine with a GPU and without it is told to install it |
 | `GET /machines/NAME/screens`, `POST …/{screen-new,screen-rm,screen-size}` | the machine's screens (`Screen` in `src/lib/vm.ts`; `size` is the size it has now); make one (optional `screen` name, `size`, `by`); remove one (`screen`: its number or name); give one a fixed size (`screen`, `size` like `1920x1080`), which it also starts with from then on. A machine without them answers 409 with the reason |
 | `GET /releases` | the Ubuntu releases a new machine can have, the default first (optional: without it the form offers none) |
-| `GET /gpus`, `POST /machines/NAME/{gpu-attach,gpu-detach}` | GPU slices (`vram`, `count`) |
+| `GET /gpus`, `POST /machines/NAME/{gpu-attach,gpu-detach}` | GPU slices (`vram`, `count`): a machine's `gpus_wanted` are given each time it starts, out of the room the running machines leave (`GET /gpus`), and its start fails when there is none |
 | `GET /machines/NAME/snapshots`, `POST …/{snapshot,restore,snapshot-delete}` | snapshots |
 | `GET /machines/NAME/backups`, `POST …/{backup,backup-restore,schedule}` | backups and the schedule |
 

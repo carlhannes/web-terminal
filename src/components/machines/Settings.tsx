@@ -164,6 +164,14 @@ function SavedCheck({ label, checked, blocked, save }: SavedCheckProps) {
   );
 }
 
+/** "1 GPU of 8 GiB", "2 GPUs of 16 GiB", "2 GPUs: 8 GiB, 16 GiB". */
+function showGpus(gibs: number[]) {
+  const n = gibs.length === 1 ? "1 GPU" : `${gibs.length} GPUs`;
+  return gibs.every((g) => g === gibs[0])
+    ? `${n} of ${gibs[0]} GiB`
+    : `${n}: ${gibs.map((g) => `${g} GiB`).join(", ")}`;
+}
+
 function GpuSettings({ machine: m, onChanged }: Props) {
   const heading = useId();
   const blocked = useId();
@@ -175,6 +183,8 @@ function GpuSettings({ machine: m, onChanged }: Props) {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const { pending, error, run } = useAction();
   const stopped = m.state === "stopped";
+  // What it wants decides; a machine the host has not kept that for counts the slices it has.
+  const gpuCount = m.gpus_wanted?.length ?? m.gpus.length;
 
   // A host without GPU slicing has no answer here: then there is nothing to offer.
   if (!gpus.data) return null;
@@ -185,7 +195,7 @@ function GpuSettings({ machine: m, onChanged }: Props) {
   // Only when the host has the driver as an extra and keeps the machine's list: an older machine
   // (opts not known) may have got its driver by hand.
   const needsDriver =
-    m.gpus.length > 0 &&
+    gpuCount > 0 &&
     extras.data?.[GPU_DRIVER_EXTRA] !== undefined &&
     m.opts != null &&
     !m.opts.includes(GPU_DRIVER_EXTRA);
@@ -211,22 +221,41 @@ function GpuSettings({ machine: m, onChanged }: Props) {
     >
       <h4 id={heading}>GPUs</h4>
       <p>
-        {m.gpus.length === 0
-          ? "This machine has no GPU."
-          : `This machine has ${m.gpus.length === 1 ? "1 GPU" : `${m.gpus.length} GPUs`}: `}
-        <span className="font-mono text-xs">{m.gpus.join(", ")}</span>
+        {gpuCount === 0 && "This machine has no GPU."}
+        {gpuCount > 0 &&
+          m.gpus_wanted &&
+          `This machine gets ${showGpus(m.gpus_wanted)} each time it starts, if the cards have room then; stopped, it holds none. `}
+        {gpuCount > 0 &&
+          !m.gpus_wanted &&
+          `This machine has ${gpuCount === 1 ? "1 GPU" : `${gpuCount} GPUs`}: `}
+        {m.gpus.length > 0 && (!m.gpus_wanted || m.state === "running") && (
+          <span className="font-mono text-xs">
+            {m.gpus_wanted ? "Now: " : ""}
+            {m.gpus.join(", ")}
+          </span>
+        )}
       </p>
       {needsDriver && (
         <p role="status">
-          {m.name} cannot use {m.gpus.length === 1 ? "its GPU" : "its GPUs"} yet: the driver is not
+          {m.name} cannot use {gpuCount === 1 ? "its GPU" : "its GPUs"} yet: the driver is not
           installed in it. {stopped ? `Start ${m.name}, then install` : "Install"} the extra{" "}
           <span className="font-medium">{GPU_DRIVER_EXTRA}</span> under Extras above.
         </p>
       )}
       <p className="text-muted-foreground">
-        Free memory on the host's cards:{" "}
-        {Object.entries(gpus.data.free_gib)
-          .map(([card, gib]) => `${gib} GiB (${card})`)
+        Free now on the host's cards, beside the running machines:{" "}
+        {(
+          gpus.data.cards ??
+          Object.entries(gpus.data.free_gib).map(([card, gib]) => ({
+            card,
+            free_gib: gib,
+            only_gib: null,
+          }))
+        )
+          .map(
+            (c) =>
+              `${c.free_gib} GiB${c.only_gib && c.free_gib ? ` in ${c.only_gib} GiB slices` : ""} (${c.card})`,
+          )
           .join(", ")}
         .
       </p>
@@ -270,7 +299,7 @@ function GpuSettings({ machine: m, onChanged }: Props) {
         </Button>
       </form>
       {error && <Notice>{error}</Notice>}
-      {m.gpus.length > 0 && (
+      {gpuCount > 0 && (
         <Button
           variant="danger"
           className="self-start"
@@ -292,8 +321,8 @@ function GpuSettings({ machine: m, onChanged }: Props) {
         onDone={() => void changed().then(() => group.current?.focus())}
       >
         <p>
-          {m.name} loses {m.gpus.length === 1 ? "its GPU" : `all ${m.gpus.length} of its GPUs`}. You
-          can add GPUs again later.
+          {m.name} loses {gpuCount === 1 ? "its GPU" : `all ${gpuCount} of its GPUs`}. You can add
+          GPUs again later.
         </p>
       </ConfirmAction>
     </div>

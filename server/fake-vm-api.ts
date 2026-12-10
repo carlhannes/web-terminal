@@ -37,6 +37,7 @@ interface Machine {
   autostart: boolean;
   ours: boolean;
   gpus: string[];
+  gpus_wanted?: number[] | null;
   display: { port: number | null } | null;
   schedule?: Record<string, unknown>;
   last?: Record<string, unknown>;
@@ -95,6 +96,7 @@ const machines = new Map<string, Machine>(
       cpus: 16,
       memory: 64 * GIB,
       gpus: ["0000:4b:00.4"],
+      gpus_wanted: [8],
     }),
     machine("legacy", {
       ours: false,
@@ -308,7 +310,10 @@ const ROUTES: Route[] = [
     /^\/gpus$/,
     () => ({
       free_gib: { "0000:4b:00.0": 12, "0000:4c:00.0": 16 },
-      listing: "(the fake host has two 16 GiB cards)",
+      cards: [
+        { card: "0000:4b:00.0", free_gib: 12, only_gib: 4 },
+        { card: "0000:4c:00.0", free_gib: 16, only_gib: null },
+      ],
     }),
   ],
   [
@@ -316,9 +321,9 @@ const ROUTES: Route[] = [
     /^\/machines\/([^/]+)\/gpu-attach$/,
     (n, body) => {
       const m = stopped(n, "give it a GPU");
-      if (![4, 8, 16].includes(Number(body.vram ?? 4)))
-        throw new Fail(400, "a card can be cut into: 4G, 8G, 16G");
-      m.gpus.push(`0000:4c:00.${4 + m.gpus.length}`);
+      const vram = Number(body.vram ?? 4);
+      if (![4, 8, 16].includes(vram)) throw new Fail(400, "a card can be cut into: 4G, 8G, 16G");
+      m.gpus_wanted = [...(m.gpus_wanted ?? []), ...Array(Number(body.count ?? 1)).fill(vram)];
       return shown(m);
     },
   ],
@@ -326,7 +331,9 @@ const ROUTES: Route[] = [
     "POST",
     /^\/machines\/([^/]+)\/gpu-detach$/,
     (n) => {
-      stopped(n, "take its GPU away").gpus = [];
+      const m = stopped(n, "take its GPU away");
+      m.gpus = [];
+      m.gpus_wanted = [];
       return shown(find(n));
     },
   ],
