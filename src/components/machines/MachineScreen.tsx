@@ -80,7 +80,11 @@ export function MachineScreen({ name, screen: which = "console", lead, trail }: 
     const el = room.current;
     if (!el) return;
     let settle: ReturnType<typeof setTimeout> | undefined;
-    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    const measure = () => {
+      // A room squeezed to nothing would ask the machine for a 0×0 screen.
+      if (el.clientWidth > 0 && el.clientHeight > 0)
+        setBox({ w: el.clientWidth, h: el.clientHeight });
+    };
     const watch = new ResizeObserver(() => {
       clearTimeout(settle);
       settle = setTimeout(measure, SETTLE_MS);
