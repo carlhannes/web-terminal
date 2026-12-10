@@ -269,6 +269,19 @@ const ROUTES: Route[] = [
   ],
   [
     "POST",
+    /^\/machines\/([^/]+)\/screen-size$/,
+    (n, body) => {
+      const key = String(body.screen);
+      const found = (fakeScreens.get(n) ?? []).find((x) => String(x.n) === key || x.name === key);
+      if (!found) throw new Fail(400, `no screen ${key}`);
+      if (!/^\d{3,4}x\d{3,4}$/.test(String(body.size)))
+        throw new Fail(400, "a size is like 1920x1080");
+      found.size = String(body.size);
+      return found;
+    },
+  ],
+  [
+    "POST",
     /^\/machines\/([^/]+)\/screen-rm$/,
     (n, body) => {
       const key = String(body.screen);
